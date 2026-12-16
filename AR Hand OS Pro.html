@@ -1,0 +1,1529 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="theme-color" content="#05070c">
+<title>AR Hand OS Pro</title>
+<style>
+  :root {
+    --glass: rgba(18, 22, 34, 0.62);
+    --glass-bar: rgba(28, 34, 52, 0.78);
+    --border: rgba(255, 255, 255, 0.22);
+    --highlight: rgba(255, 255, 255, 0.35);
+    --accent: #22d3ee;
+    --accent-glow: rgba(34, 211, 238, 0.45);
+    --text: #f8fafc;
+    --muted: #94a3b8;
+  }
+
+  * {
+    box-sizing: border-box;
+    -webkit-tap-highlight-color: transparent;
+    user-select: none;
+  }
+
+  html, body {
+    margin: 0;
+    height: 100%;
+    overflow: hidden;
+    background: #04060b;
+    font: 14px/1.4 'Inter', system-ui, -apple-system, sans-serif;
+    color: var(--text);
+    touch-action: none;
+  }
+
+  /* Camera & Simulated Spatial Grid Background */
+  #cam {
+    position: fixed;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    background: #04060b;
+    z-index: 0;
+  }
+  #cam.mirror { transform: scaleX(-1); }
+
+  #spatialBg {
+    position: fixed;
+    inset: -40px;
+    z-index: 0;
+    display: none;
+    background:
+      radial-gradient(circle at 50% 30%, #0f2942 0%, #060a14 55%, #020308 100%),
+      linear-gradient(rgba(34, 211, 238, 0.08) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(34, 211, 238, 0.08) 1px, transparent 1px);
+    background-size: 100% 100%, 44px 44px, 44px 44px;
+    transition: transform 0.12s ease-out;
+  }
+
+  /* Air Draw & Hand Tracking Canvases */
+  canvas {
+    position: fixed;
+    inset: 0;
+    pointer-events: none;
+  }
+  #ink { z-index: 2; }
+  #fx { z-index: 8500; }
+
+  /* Gyroscope Parallax Spatial Layer */
+  #spatialStage {
+    position: fixed;
+    inset: 0;
+    pointer-events: none;
+    z-index: 10;
+    transition: transform 0.1s ease-out;
+    will-change: transform;
+  }
+  body.clean-view #spatialStage,
+  body.clean-view #pal,
+  body.clean-view #help,
+  body.clean-view #enginePill {
+    opacity: 0.08;
+    pointer-events: none !important;
+  }
+
+  /* Liquid Glass Floating Windows */
+  .win {
+    position: absolute;
+    left: 0;
+    top: 0;
+    transform-origin: 0 0;
+    background: var(--glass);
+    backdrop-filter: blur(22px) saturate(160%);
+    -webkit-backdrop-filter: blur(22px) saturate(160%);
+    border-radius: 20px;
+    overflow: hidden;
+    box-shadow:
+      0 20px 50px rgba(0, 0, 0, 0.65),
+      inset 0 1px 0 var(--highlight);
+    border: 1px solid var(--border);
+    pointer-events: auto;
+    transition: box-shadow 0.2s ease;
+  }
+  .win.active-drag {
+    box-shadow:
+      0 26px 65px rgba(0, 0, 0, 0.8),
+      0 0 0 2px var(--accent),
+      inset 0 1px 0 var(--highlight);
+  }
+
+  .bar {
+    height: 36px;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 0 10px;
+    background: var(--glass-bar);
+    border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+    font-size: 12px;
+    font-weight: 700;
+    letter-spacing: 0.3px;
+    touch-action: none;
+    cursor: grab;
+  }
+  .bar span {
+    flex: 1;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .bar b {
+    width: 28px;
+    height: 24px;
+    display: grid;
+    place-items: center;
+    background: rgba(255, 255, 255, 0.12);
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    border-radius: 8px;
+    font-size: 14px;
+    cursor: pointer;
+  }
+  .bar b:active { background: rgba(255, 255, 255, 0.28); }
+
+  .win-body {
+    height: calc(100% - 36px);
+    padding: 12px;
+    overflow: auto;
+    position: relative;
+  }
+
+  /* App 1: Clock & Stopwatch */
+  .clk-wrap {
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    text-align: center;
+  }
+  .clk-time { font-size: 34px; font-weight: 800; letter-spacing: 1px; font-variant-numeric: tabular-nums; }
+  .clk-date { font-size: 12px; color: var(--muted); }
+  .sw-box {
+    margin-top: 6px;
+    padding-top: 8px;
+    border-top: 1px solid rgba(255,255,255,0.12);
+    width: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+  }
+  .sw-val { font-family: ui-monospace, monospace; font-size: 15px; font-weight: 700; color: var(--accent); }
+  .mini-btn {
+    background: rgba(255,255,255,0.14);
+    border: 1px solid rgba(255,255,255,0.16);
+    color: #fff;
+    border-radius: 8px;
+    padding: 5px 10px;
+    font-size: 11px;
+    font-weight: 700;
+    cursor: pointer;
+  }
+
+  /* App 2: Calculator */
+  .calc-disp {
+    background: rgba(0, 0, 0, 0.45);
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    border-radius: 12px;
+    padding: 8px 12px;
+    text-align: right;
+    font-size: 24px;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    margin-bottom: 8px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .calc-grid {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 6px;
+    height: calc(100% - 54px);
+  }
+  .calc-grid button {
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    border-radius: 10px;
+    background: rgba(255, 255, 255, 0.1);
+    color: #fff;
+    font-size: 16px;
+    font-weight: 700;
+    cursor: pointer;
+  }
+  .calc-grid button.op { background: rgba(34, 211, 238, 0.22); color: #67e8f9; }
+  .calc-grid button.eq { background: var(--accent); color: #000; }
+
+  /* App 3: Spatial Notes */
+  .notes-area {
+    width: 100%;
+    height: calc(100% - 24px);
+    background: rgba(0, 0, 0, 0.35);
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    border-radius: 12px;
+    padding: 10px;
+    color: #fff;
+    font: 13px/1.45 system-ui, sans-serif;
+    resize: none;
+    outline: none;
+    user-select: text;
+  }
+  .notes-foot {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-size: 11px;
+    color: var(--muted);
+    margin-top: 4px;
+  }
+
+  /* App 4: Web Audio Phonk Synth Pad */
+  .synth-grid {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 8px;
+    height: calc(100% - 34px);
+  }
+  .pad-btn {
+    border: 1px solid rgba(255, 255, 255, 0.2);
+    border-radius: 12px;
+    background: linear-gradient(145deg, rgba(255,255,255,0.14), rgba(255,255,255,0.04));
+    color: #fff;
+    font-weight: 800;
+    font-size: 12px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 2px;
+    cursor: pointer;
+    transition: transform 0.06s, background 0.1s;
+  }
+  .pad-btn.hit, .pad-btn:active {
+    transform: scale(0.94);
+    background: var(--accent);
+    color: #000;
+  }
+  .synth-top {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 8px;
+    font-size: 11px;
+    color: var(--muted);
+  }
+
+  /* App 5: Gallery AR Viewer */
+  .gal-wrap {
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .gal-stage {
+    flex: 1;
+    background: rgba(0, 0, 0, 0.45);
+    border: 1px dashed rgba(255, 255, 255, 0.25);
+    border-radius: 12px;
+    display: grid;
+    place-items: center;
+    overflow: hidden;
+    position: relative;
+  }
+  .gal-stage img, .gal-stage video {
+    max-width: 100%;
+    max-height: 100%;
+    object-fit: contain;
+    border-radius: 8px;
+  }
+
+  /* App 6: HUD Radar */
+  .radar-wrap {
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+  }
+  .radar-canvas {
+    position: static !important;
+    width: 170px;
+    height: 170px;
+    border-radius: 50%;
+    border: 1px solid rgba(34, 211, 238, 0.45);
+    background: radial-gradient(circle, rgba(34,211,238,0.14) 0%, rgba(4,10,18,0.85) 75%);
+  }
+
+  /* 360-Degree Radial App Launcher */
+  #menu {
+    position: fixed;
+    width: 0;
+    height: 0;
+    display: none;
+    z-index: 9000;
+  }
+  #menu i, #pal i {
+    position: absolute;
+    width: 58px;
+    height: 58px;
+    margin: -29px 0 0 -29px;
+    border-radius: 50%;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    font-style: normal;
+    font-size: 20px;
+    color: #fff;
+    background: rgba(18, 24, 38, 0.85);
+    backdrop-filter: blur(16px);
+    -webkit-backdrop-filter: blur(16px);
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.65), inset 0 1px 0 rgba(255,255,255,0.35);
+    border: 1.5px solid rgba(255, 255, 255, 0.35);
+    cursor: pointer;
+    transition: transform 0.14s ease;
+  }
+  #menu i small {
+    font-size: 9px;
+    font-weight: 700;
+    letter-spacing: 0.2px;
+    margin-top: 1px;
+    opacity: 0.92;
+  }
+  #menu i:active, #pal i:active { transform: scale(1.12); }
+
+  /* Multi-Color Air Draw Palette */
+  #pal {
+    position: fixed;
+    left: 12px;
+    top: 50%;
+    transform: translateY(-50%);
+    display: none;
+    flex-direction: column;
+    gap: 10px;
+    z-index: 9001;
+    background: rgba(14, 18, 28, 0.72);
+    padding: 10px 8px;
+    border-radius: 28px;
+    border: 1px solid var(--border);
+    backdrop-filter: blur(14px);
+  }
+  #pal i {
+    position: static;
+    margin: 0;
+    width: 40px;
+    height: 40px;
+    font-size: 16px;
+  }
+  #pal i.sel {
+    box-shadow: 0 0 0 3px #fff, 0 4px 12px rgba(0,0,0,0.6);
+    transform: scale(1.08);
+  }
+
+  /* Top & Bottom Floating HUD Pills */
+  .pill {
+    position: fixed;
+    z-index: 9002;
+    background: rgba(14, 18, 28, 0.72);
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    padding: 9px 15px;
+    backdrop-filter: blur(16px);
+    -webkit-backdrop-filter: blur(16px);
+    font-size: 12px;
+    font-weight: 700;
+    cursor: pointer;
+    box-shadow: 0 6px 20px rgba(0,0,0,0.45);
+  }
+  #flip { top: max(12px, env(safe-area-inset-top)); left: 12px; display: none; }
+  #mbtn { top: max(12px, env(safe-area-inset-top)); right: 12px; }
+  #enginePill {
+    top: max(12px, env(safe-area-inset-top));
+    left: 50%;
+    transform: translateX(-50%);
+    display: none;
+    font-size: 11px;
+    color: #67e8f9;
+    white-space: nowrap;
+  }
+  #toast {
+    position: fixed;
+    top: calc(max(12px, env(safe-area-inset-top)) + 44px);
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 9500;
+    background: rgba(34, 211, 238, 0.22);
+    border: 1px solid rgba(34, 211, 238, 0.55);
+    color: #cffafe;
+    padding: 6px 14px;
+    border-radius: 999px;
+    font-size: 12px;
+    font-weight: 700;
+    backdrop-filter: blur(12px);
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.2s ease;
+  }
+  #toast.show { opacity: 1; }
+
+  #help {
+    display: none;
+    left: 50%;
+    bottom: max(18px, env(safe-area-inset-bottom));
+    transform: translateX(-50%);
+    width: min(350px, 92vw);
+    line-height: 1.5;
+    border-radius: 18px;
+    font-weight: 400;
+    padding: 12px 16px;
+  }
+  #help h4 { margin: 0 0 6px; font-size: 14px; color: var(--accent); }
+
+  /* Hand Cursors */
+  .cur {
+    position: fixed;
+    width: 30px;
+    height: 30px;
+    margin: -15px;
+    border: 3px solid #fff;
+    border-radius: 50%;
+    z-index: 9999;
+    pointer-events: none;
+    display: none;
+    box-shadow: 0 0 14px rgba(34, 211, 238, 0.5);
+  }
+  .cur.pin {
+    background: rgba(34, 211, 238, 0.72);
+    border-color: var(--accent);
+    transform: scale(0.85);
+  }
+
+  /* Onboarding & Camera Permission Gate */
+  #intro {
+    position: fixed;
+    inset: 0;
+    z-index: 99999;
+    background: radial-gradient(circle at 50% 20%, #0f172a 0%, #04060b 75%);
+    display: grid;
+    place-items: center;
+    text-align: center;
+    padding: 20px;
+    overflow-y: auto;
+  }
+  .card {
+    width: 100%;
+    max-width: 380px;
+    background: rgba(20, 24, 36, 0.84);
+    border: 1px solid rgba(255, 255, 255, 0.18);
+    border-radius: 28px;
+    padding: 26px 22px;
+    backdrop-filter: blur(22px);
+    -webkit-backdrop-filter: blur(22px);
+    box-shadow: 0 28px 70px rgba(0, 0, 0, 0.85), inset 0 1px 0 rgba(255,255,255,0.28);
+  }
+  .card h1 {
+    margin: 0 0 4px;
+    font-size: 26px;
+    font-weight: 800;
+    letter-spacing: -0.4px;
+    background: linear-gradient(135deg, #fff 30%, #22d3ee 100%);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+  }
+  .sub-tag {
+    font-size: 12px;
+    color: var(--muted);
+    margin-bottom: 12px;
+  }
+  #permStatus {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 14px;
+    border-radius: 999px;
+    font-size: 12px;
+    font-weight: 700;
+    margin: 4px 0 14px;
+    background: rgba(245, 158, 11, 0.18);
+    border: 1px solid rgba(251, 191, 36, 0.45);
+    color: #fbbf24;
+  }
+  #permStatus.granted {
+    background: rgba(22, 163, 74, 0.2);
+    border-color: rgba(74, 222, 128, 0.45);
+    color: #4ade80;
+  }
+  #permStatus.denied {
+    background: rgba(220, 38, 38, 0.2);
+    border-color: rgba(248, 113, 113, 0.45);
+    color: #f87171;
+  }
+  .perm-box {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    text-align: left;
+    background: rgba(255, 255, 255, 0.05);
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    border-radius: 16px;
+    padding: 12px 14px;
+    margin: 10px 0 18px;
+  }
+  .perm-box i { font-style: normal; font-size: 26px; }
+  .perm-box b { display: block; font-size: 13px; margin-bottom: 2px; }
+  .perm-box small { display: block; font-size: 12px; color: var(--muted); line-height: 1.35; }
+  .btn-stack {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .primary-btn {
+    width: 100%;
+    font-size: 15px;
+    padding: 14px 20px;
+    border: 0;
+    border-radius: 999px;
+    background: linear-gradient(135deg, #22d3ee, #06b6d4);
+    color: #000;
+    font-weight: 800;
+    cursor: pointer;
+    box-shadow: 0 8px 24px var(--accent-glow);
+  }
+  .secondary-btn {
+    width: 100%;
+    font-size: 14px;
+    padding: 12px 20px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.08);
+    border: 1px solid rgba(255, 255, 255, 0.18);
+    color: #e2e8f0;
+    font-weight: 700;
+    cursor: pointer;
+  }
+  .primary-btn:active, .secondary-btn:active { transform: scale(0.98); }
+  #st {
+    margin: 14px 0 0;
+    font-size: 12.5px;
+    line-height: 1.45;
+    color: #cbd5e1;
+    min-height: 18px;
+  }
+</style>
+<!-- Optional MediaPipe Hands 21-point model (falls back cleanly offline) -->
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands@0.4.1675469240/hands.js" crossorigin="anonymous"></script>
+</head>
+<body>
+  <!-- Live Camera Feed & Fallback Spatial Grid -->
+  <div id="spatialBg"></div>
+  <video id="cam" playsinline webkit-playsinline muted autoplay></video>
+
+  <!-- Air Draw Layer -->
+  <canvas id="ink"></canvas>
+
+  <!-- Gyroscope Parallax Spatial Window Stage -->
+  <div id="spatialStage"></div>
+
+  <!-- Hand Skeleton Overlay -->
+  <canvas id="fx"></canvas>
+
+  <!-- 360-Degree Radial App Launcher & Color Palette -->
+  <div id="menu"></div>
+  <div id="pal"></div>
+
+  <!-- HUD Controls -->
+  <div id="flip" class="pill" data-act="flip">↻ Flip</div>
+  <div id="enginePill" class="pill">Tracking: Ready</div>
+  <div id="mbtn" class="pill" data-act="menu">Menu</div>
+  <div id="toast"></div>
+
+  <div id="help" class="pill" data-act="hidehelp">
+    <h4>5 Hand Gestures + Dwell</h4>
+    <b>Point &amp; Hold:</b> Dwell 0.9s on any button to click.<br>
+    <b>Pinch (Thumb + Index):</b> Click or drag windows.<br>
+    <b>Two-Hand Pinch:</b> Pull apart / together to resize.<br>
+    <b>Open Palm Hold:</b> Summon 360° Radial Launcher.<br>
+    <b>Peace Sign ✌️ Hold:</b> Toggle multi-color Air Draw.<br>
+    <b>Closed Fist ✊ Hold:</b> Toggle Clean View HUD.
+  </div>
+
+  <!-- Hand Pointer Cursors -->
+  <div class="cur"></div>
+  <div class="cur"></div>
+
+  <!-- Permission & Launch Gate -->
+  <div id="intro">
+    <div class="card">
+      <h1>AR Hand OS Pro</h1>
+      <div class="sub-tag">Liquid Glass Spatial Computing HUD</div>
+      <div id="permStatus">📷 Camera Permission: Required</div>
+      <div class="perm-box">
+        <i>📷</i>
+        <div>
+          <b>Camera &amp; Motion Sensors</b>
+          <small>Used live on-device for AR passthrough, hand gesture tracking, and gyroscope parallax. Nothing is recorded or uploaded.</small>
+        </div>
+      </div>
+      <div class="btn-stack">
+        <button id="go" class="primary-btn">Allow Camera &amp; Start AR</button>
+        <button id="hudOnly" class="secondary-btn">Launch Spatial HUD (No Camera)</button>
+      </div>
+      <p id="st"></p>
+    </div>
+  </div>
+
+<script>
+const $ = s => document.querySelector(s);
+const WIN = {};
+const clamp = (v, a = 0.45, b = 2.6) => Math.max(a, Math.min(b, v));
+const D = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+
+// 6 Built-in Offline Spatial Apps
+const APPS = {
+  clock: { t: 'Clock & Timer', w: 240, h: 155 },
+  calc:  { t: 'Calculator', w: 240, h: 300 },
+  notes: { t: 'Spatial Notes', w: 270, h: 220 },
+  synth: { t: 'Phonk Synth Pad', w: 280, h: 215 },
+  gal:   { t: 'AR Gallery', w: 280, h: 230 },
+  radar: { t: 'HUD Radar', w: 230, h: 225 }
+};
+
+// 360-Degree Radial Launcher Items
+const ITEMS = [
+  ['clock', '🕒', 'Clock', 'open'],
+  ['calc',  '🧮', 'Calc',  'open'],
+  ['notes', '📝', 'Notes', 'open'],
+  ['synth', '🎹', 'Synth', 'open'],
+  ['gal',   '🖼️', 'Gallery','open'],
+  ['radar', '📡', 'Radar', 'open'],
+  ['draw',  '🎨', 'Draw',  'draw'],
+  ['clean', '👁️', 'Clean', 'clean']
+];
+
+const vid = $('#cam');
+const ink = $('#ink');
+const fx = $('#fx');
+const ic = ink.getContext('2d');
+const fc = fx.getContext('2d');
+
+let z = 20;
+let drawing = false;
+let col = '#22d3ee';
+let menuOn = false;
+let cleanView = false;
+let cool = 0;
+let hands = null;
+let useOpticalFallback = false;
+let busy = false;
+let last = null;
+let drag = null;
+let sc = null;
+let dw = {};
+let prevPin = 0;
+let facing = 'environment';
+let cameraActive = false;
+
+// Gesture hold timers
+const pin = [false, false];
+const holdState = [{ type: null, x: 0, y: 0, t: 0, fired: false }, { type: null, x: 0, y: 0, t: 0, fired: false }];
+
+// Offscreen canvas for zero-dependency optical skin-centroid fallback
+const optCan = document.createElement('canvas');
+optCan.width = 96;
+optCan.height = 72;
+const optCtx = optCan.getContext('2d', { willReadFrequently: true });
+let prevOptPoint = null;
+let optStillFrames = 0;
+
+function showToast(msg) {
+  const el = $('#toast');
+  el.textContent = msg;
+  el.classList.add('show');
+  clearTimeout(el._tid);
+  el._tid = setTimeout(() => el.classList.remove('show'), 2200);
+}
+
+const size = () => {
+  for (const c of [ink, fx]) {
+    c.width = innerWidth;
+    c.height = innerHeight;
+  }
+};
+addEventListener('resize', size);
+
+const save = () => {
+  try {
+    localStorage.setItem('arhud_pro_v1', JSON.stringify(
+      Object.fromEntries(Object.values(WIN).map(w => [w.id, { x: w.x, y: w.y, s: w.s }]))
+    ));
+  } catch (e) {}
+};
+const load = () => {
+  try { return JSON.parse(localStorage.getItem('arhud_pro_v1')) || {}; }
+  catch (e) { return {}; }
+};
+
+const place = w => w.el.style.transform = `translate(${w.x}px,${w.y}px) scale(${w.s})`;
+const front = w => w.el.style.zIndex = ++z;
+
+// Stopwatch state
+let swRunning = false, swElapsed = 0, swLast = 0;
+function formatSw(ms) {
+  const totalSec = Math.floor(ms / 1000);
+  const m = String(Math.floor(totalSec / 60)).padStart(2, '0');
+  const s = String(totalSec % 60).padStart(2, '0');
+  const d = Math.floor((ms % 1000) / 100);
+  return `${m}:${s}.${d}`;
+}
+
+setInterval(() => {
+  const now = new Date();
+  const tStr = now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+  const dStr = now.toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' });
+  document.querySelectorAll('.clk-time').forEach(el => el.textContent = tStr);
+  document.querySelectorAll('.clk-date').forEach(el => el.textContent = dStr);
+  if (swRunning) {
+    const t = performance.now();
+    swElapsed += t - swLast;
+    swLast = t;
+    document.querySelectorAll('.sw-val').forEach(el => el.textContent = formatSw(swElapsed));
+  }
+}, 100);
+
+// Web Audio Phonk Synth Engine
+let audioCtx = null;
+function playSynthPad(idx) {
+  try {
+    if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    if (audioCtx.state === 'suspended') audioCtx.resume();
+    const now = audioCtx.currentTime;
+    const osc = audioCtx.createOscillator();
+    const gain = audioCtx.createGain();
+
+    // 6 distinct Phonk / 808 / Cowbell frequencies
+    const presets = [
+      { f1: 58.27, f2: 36.71, type: 'sine', dur: 0.45 },     // 808 Sub
+      { f1: 554.37, f2: 554.37, type: 'triangle', dur: 0.18 },// Phonk Cowbell C#5
+      { f1: 659.25, f2: 659.25, type: 'triangle', dur: 0.18 },// Phonk Cowbell E5
+      { f1: 830.61, f2: 830.61, type: 'triangle', dur: 0.22 },// Phonk Cowbell G#5
+      { f1: 146.83, f2: 73.42, type: 'sawtooth', dur: 0.25 }, // Bass Stab
+      { f1: 1200, f2: 180, type: 'square', dur: 0.09 }        // Crisp Hat/Perc
+    ];
+    const p = presets[idx % presets.length];
+    osc.type = p.type;
+    osc.frequency.setValueAtTime(p.f1, now);
+    if (p.f2 !== p.f1) osc.frequency.exponentialRampToValueAtTime(p.f2, now + p.dur);
+
+    gain.gain.setValueAtTime(0.28, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + p.dur);
+
+    osc.connect(gain);
+    gain.connect(audioCtx.destination);
+    osc.start(now);
+    osc.stop(now + p.dur);
+  } catch (e) {}
+}
+
+// Build each built-in spatial app's DOM & logic
+function buildAppContent(id, container) {
+  if (id === 'clock') {
+    container.innerHTML = `
+      <div class="clk-wrap">
+        <div class="clk-time">--:--:--</div>
+        <div class="clk-date">---</div>
+        <div class="sw-box">
+          <span class="sw-val">${formatSw(swElapsed)}</span>
+          <div>
+            <button class="mini-btn" data-sw="toggle">${swRunning ? 'Pause' : 'Start'}</button>
+            <button class="mini-btn" data-sw="reset">Reset</button>
+          </div>
+        </div>
+      </div>`;
+    container.querySelectorAll('[data-sw]').forEach(btn => {
+      btn.onclick = () => {
+        if (btn.dataset.sw === 'toggle') {
+          swRunning = !swRunning;
+          if (swRunning) swLast = performance.now();
+          btn.textContent = swRunning ? 'Pause' : 'Start';
+        } else {
+          swRunning = false;
+          swElapsed = 0;
+          container.querySelector('.sw-val').textContent = '00:00.0';
+          container.querySelector('[data-sw="toggle"]').textContent = 'Start';
+        }
+      };
+    });
+  } else if (id === 'calc') {
+    let expr = '';
+    const keys = ['7','8','9','/','4','5','6','*','1','2','3','-','C','0','=','+'];
+    container.innerHTML = `
+      <div class="calc-disp">0</div>
+      <div class="calc-grid">${keys.map(k => {
+        const cls = k === '=' ? 'eq' : '/+-*C'.includes(k) ? 'op' : '';
+        return `<button class="${cls}" data-k="${k}">${k}</button>`;
+      }).join('')}</div>`;
+    const disp = container.querySelector('.calc-disp');
+    container.querySelectorAll('button').forEach(b => {
+      b.onclick = () => {
+        const k = b.dataset.k;
+        if (k === 'C') { expr = ''; disp.textContent = '0'; }
+        else if (k === '=') {
+          try {
+            const clean = expr.replace(/[^0-9+\-*/.]/g, '');
+            const res = clean ? Function('"use strict";return (' + clean + ')')() : 0;
+            expr = String(Number.isFinite(res) ? +res.toFixed(6) : 0);
+            disp.textContent = expr;
+          } catch (e) { disp.textContent = 'Err'; expr = ''; }
+        } else {
+          expr += k;
+          disp.textContent = expr;
+        }
+      };
+    });
+  } else if (id === 'notes') {
+    const savedText = localStorage.getItem('arhud_notes') || '• Pinch to drag windows\n• Two-hand pinch to resize\n• Open palm for menu';
+    container.innerHTML = `
+      <textarea class="notes-area" placeholder="Type spatial note...">${savedText}</textarea>
+      <div class="notes-foot"><span>Auto-saved locally</span><button class="mini-btn" data-clear-note>Clear</button></div>`;
+    const ta = container.querySelector('textarea');
+    ta.oninput = () => { try { localStorage.setItem('arhud_notes', ta.value); } catch (e) {} };
+    container.querySelector('[data-clear-note]').onclick = () => {
+      ta.value = '';
+      try { localStorage.setItem('arhud_notes', ''); } catch (e) {}
+    };
+  } else if (id === 'synth') {
+    const pads = ['808 SUB', 'COWBELL 1', 'COWBELL 2', 'COWBELL 3', 'BASS STAB', 'PERC HAT'];
+    container.innerHTML = `
+      <div class="synth-top"><span>Web Audio Phonk Engine</span><span>Tap or Pinch</span></div>
+      <div class="synth-grid">${pads.map((label, idx) =>
+        `<button class="pad-btn" data-pad="${idx}"><span>🔊</span><span>${label}</span></button>`
+      ).join('')}</div>`;
+    container.querySelectorAll('.pad-btn').forEach(btn => {
+      btn.onpointerdown = () => {
+        const idx = Number(btn.dataset.pad);
+        playSynthPad(idx);
+        btn.classList.add('hit');
+        setTimeout(() => btn.classList.remove('hit'), 140);
+      };
+    });
+  } else if (id === 'gal') {
+    container.innerHTML = `
+      <div class="gal-wrap">
+        <div class="gal-stage" id="galStage">
+          <div style="text-align:center;color:var(--muted);padding:12px">
+            <div style="font-size:28px;margin-bottom:4px">🖼️</div>
+            <div>Pin any photo or video into AR space</div>
+          </div>
+        </div>
+        <div style="display:flex;justify-content:space-between;align-items:center">
+          <label class="mini-btn" style="cursor:pointer">
+            Choose Photo / Video
+            <input type="file" accept="image/*,video/*" style="display:none">
+          </label>
+          <span style="font-size:11px;color:var(--muted)">On-device</span>
+        </div>
+      </div>`;
+    const inp = container.querySelector('input');
+    const stage = container.querySelector('#galStage');
+    inp.onchange = e => {
+      const f = e.target.files?.[0];
+      if (!f) return;
+      const url = URL.createObjectURL(f);
+      if (f.type.startsWith('video/')) {
+        stage.innerHTML = `<video src="${url}" controls autoplay loop muted playsinline></video>`;
+      } else {
+        stage.innerHTML = `<img src="${url}" alt="AR Media">`;
+      }
+    };
+  } else if (id === 'radar') {
+    container.innerHTML = `
+      <div class="radar-wrap">
+        <canvas class="radar-canvas" width="170" height="170"></canvas>
+        <div class="radar-readout" style="font-size:11px;color:#67e8f9;font-weight:700">HDG: 000° • PITCH: 0°</div>
+      </div>`;
+    const rc = container.querySelector('canvas');
+    const rctx = rc.getContext('2d');
+    const readout = container.querySelector('.radar-readout');
+    let sweep = 0;
+    const drawRadar = () => {
+      if (!document.body.contains(rc)) return;
+      rctx.clearRect(0, 0, 170, 170);
+      rctx.strokeStyle = 'rgba(34, 211, 238, 0.28)';
+      rctx.lineWidth = 1;
+      [28, 56, 82].forEach(rad => {
+        rctx.beginPath();
+        rctx.arc(85, 85, rad, 0, Math.PI * 2);
+        rctx.stroke();
+      });
+      rctx.beginPath();
+      rctx.moveTo(85, 3); rctx.lineTo(85, 167);
+      rctx.moveTo(3, 85); rctx.lineTo(167, 85);
+      rctx.stroke();
+
+      // Sweep line
+      sweep = (sweep + 0.04) % (Math.PI * 2);
+      rctx.strokeStyle = '#22d3ee';
+      rctx.lineWidth = 2;
+      rctx.beginPath();
+      rctx.moveTo(85, 85);
+      rctx.lineTo(85 + Math.cos(sweep) * 82, 85 + Math.sin(sweep) * 82);
+      rctx.stroke();
+
+      // Simulated spatial blips
+      [[118, 52], [54, 112], [110, 120]].forEach(([bx, by], idx) => {
+        const ang = Math.atan2(by - 85, bx - 85);
+        const diff = Math.abs(((sweep - ang + Math.PI * 3) % (Math.PI * 2)) - Math.PI);
+        const alpha = Math.max(0.2, 1 - diff / 1.4);
+        rctx.fillStyle = `rgba(74, 222, 128, ${alpha})`;
+        rctx.beginPath();
+        rctx.arc(bx, by, 4, 0, Math.PI * 2);
+        rctx.fill();
+      });
+
+      readout.textContent = `HDG: ${String(Math.round(gyroHeading)).padStart(3, '0')}° • TILT: ${Math.round(gyroBeta)}°`;
+      requestAnimationFrame(drawRadar);
+    };
+    drawRadar();
+  }
+}
+
+function openWin(id) {
+  if (WIN[id]) { front(WIN[id]); return; }
+  const a = APPS[id];
+  if (!a) return;
+  const sv = load()[id] || {};
+  const n = Object.keys(WIN).length;
+  const s = sv.s || Math.min(1, (innerWidth * 0.86) / a.w);
+
+  const el = document.createElement('div');
+  el.className = 'win';
+  el.style.width = a.w + 'px';
+  el.style.height = (a.h + 36) + 'px';
+  el.innerHTML = `<div class="bar"><span>${a.t}</span>` +
+    [['zout', '−'], ['zin', '+'], ['close', '×']].map(([k, g]) => `<b data-act="${k}" data-id="${id}">${g}</b>`).join('') +
+    `</div><div class="win-body"></div>`;
+
+  $('#spatialStage').appendChild(el);
+  buildAppContent(id, el.querySelector('.win-body'));
+
+  const w = WIN[id] = {
+    id, el, s,
+    x: sv.x ?? clamp((innerWidth - a.w * s) / 2 + n * 18, 12, innerWidth - 120),
+    y: sv.y ?? clamp(innerHeight * 0.22 + n * 22, 60, innerHeight - 140)
+  };
+
+  const bar = el.querySelector('.bar');
+  bar.onpointerdown = e => {
+    if (e.target.dataset.act) return;
+    bar.setPointerCapture(e.pointerId);
+    front(w);
+    el.classList.add('active-drag');
+    const ox = e.clientX - w.x, oy = e.clientY - w.y;
+    bar.onpointermove = m => {
+      w.x = m.clientX - ox;
+      w.y = m.clientY - oy;
+      place(w);
+    };
+    bar.onpointerup = () => {
+      bar.onpointermove = null;
+      el.classList.remove('active-drag');
+      save();
+    };
+  };
+
+  front(w);
+  place(w);
+  save();
+}
+
+function closeWin(id) {
+  WIN[id]?.el.remove();
+  delete WIN[id];
+  save();
+}
+
+// Build 360-Degree Radial App Launcher
+$('#menu').innerHTML = ITEMS.map(([id, icon, label, actName], i) => {
+  const angle = (-90 + i * (360 / ITEMS.length)) * Math.PI / 180;
+  const r = 112;
+  return `<i data-act="${actName}" data-id="${id}" style="left:${Math.cos(angle) * r}px;top:${Math.sin(angle) * r}px">
+    <span>${icon}</span><small>${label}</small>
+  </i>`;
+}).join('') + '<i data-act="hide" style="width:44px;height:44px;margin:-22px 0 0 -22px;background:rgba(239,68,68,0.8)">✕</i>';
+
+// Build Multi-Color Air Draw Palette
+const COLORS = ['#22d3ee', '#4ade80', '#facc15', '#f472b6', '#a855f7', '#ffffff'];
+$('#pal').innerHTML = COLORS.map((c, idx) =>
+  `<i data-act="color" data-c="${c}" class="${idx === 0 ? 'sel' : ''}" style="background:${c}"></i>`
+).join('') + '<i data-act="clear" style="background:rgba(30,41,59,0.9)">🗑</i><i data-act="draw" style="background:rgba(22,163,74,0.9)">✓</i>';
+
+function showMenu(x, y) {
+  const m = $('#menu');
+  m.style.left = clamp(x, 145, innerWidth - 145) + 'px';
+  m.style.top = clamp(y, 145, innerHeight - 145) + 'px';
+  m.style.display = 'block';
+  menuOn = true;
+  showToast('360° Radial Launcher');
+}
+function hideMenu() {
+  $('#menu').style.display = 'none';
+  menuOn = false;
+  cool = performance.now() + 1400;
+}
+function setDraw(v) {
+  drawing = v;
+  $('#pal').style.display = v ? 'flex' : 'none';
+  last = null;
+  showToast(v ? 'Air Draw Enabled (Pinch to Paint)' : 'Air Draw Off');
+}
+function toggleCleanView(force) {
+  cleanView = typeof force === 'boolean' ? force : !cleanView;
+  document.body.classList.toggle('clean-view', cleanView);
+  showToast(cleanView ? 'Clean View Active' : 'HUD Restored');
+}
+
+function act(t) {
+  const a = t.dataset.act;
+  const id = t.dataset.id;
+  if (a === 'open') { openWin(id); hideMenu(); }
+  else if (a === 'close') closeWin(id);
+  else if (a === 'zin' || a === 'zout') {
+    const w = WIN[id];
+    if (w) {
+      w.s = clamp(w.s * (a === 'zin' ? 1.18 : 1 / 1.18));
+      place(w);
+      save();
+    }
+  }
+  else if (a === 'menu') menuOn ? hideMenu() : showMenu(innerWidth / 2, innerHeight / 2);
+  else if (a === 'hide') hideMenu();
+  else if (a === 'draw') { setDraw(!drawing); hideMenu(); }
+  else if (a === 'color') {
+    col = t.dataset.c;
+    document.querySelectorAll('#pal i[data-c]').forEach(el => el.classList.toggle('sel', el === t));
+  }
+  else if (a === 'clear') { ic.clearRect(0, 0, ink.width, ink.height); showToast('Canvas Cleared'); }
+  else if (a === 'clean') { toggleCleanView(); hideMenu(); }
+  else if (a === 'hidehelp') $('#help').style.display = 'none';
+  else if (a === 'flip') flipCamera();
+}
+
+document.addEventListener('click', e => {
+  const t = e.target.closest('[data-act]');
+  if (t) act(t);
+});
+
+// Gyroscope Parallax Engine
+let gyroHeading = 0, gyroBeta = 0;
+function initGyroscope() {
+  const stage = $('#spatialStage');
+  const bg = $('#spatialBg');
+  const onOrient = e => {
+    if (e.alpha !== null) gyroHeading = e.alpha;
+    if (e.beta !== null) gyroBeta = e.beta;
+    const gx = clamp((e.gamma || 0) * 0.65, -24, 24);
+    const gy = clamp(((e.beta || 45) - 45) * 0.55, -24, 24);
+    stage.style.transform = `translate3d(${gx}px, ${gy}px, 0)`;
+    if (bg.style.display === 'block') {
+      bg.style.transform = `translate3d(${-gx * 0.6}px, ${-gy * 0.6}px, 0)`;
+    }
+  };
+
+  if (typeof DeviceOrientationEvent !== 'undefined' && typeof DeviceOrientationEvent.requestPermission === 'function') {
+    DeviceOrientationEvent.requestPermission().then(res => {
+      if (res === 'granted') addEventListener('deviceorientation', onOrient);
+    }).catch(() => {});
+  } else {
+    addEventListener('deviceorientation', onOrient);
+  }
+}
+
+// Hand Tracking Coordinate & Hit Helpers
+const CONN = [[0,1],[1,2],[2,3],[3,4],[0,5],[5,6],[6,7],[7,8],[5,9],[9,10],[10,11],[11,12],[9,13],[13,14],[14,15],[15,16],[13,17],[17,18],[18,19],[19,20],[0,17]];
+
+function S(p) {
+  const vw = vid.videoWidth || 1, vh = vid.videoHeight || 1;
+  const k = Math.max(innerWidth / vw, innerHeight / vh);
+  const px = facing === 'user' ? (1 - p.x) : p.x;
+  return [px * vw * k - (vw * k - innerWidth) / 2, p.y * vh * k - (vh * k - innerHeight) / 2];
+}
+
+const under = (x, y) => document.elementFromPoint(x, y)?.closest('[data-act], .pad-btn, .calc-grid button, .mini-btn');
+const winAt = (x, y) => Object.values(WIN).filter(w => {
+  const b = w.el.getBoundingClientRect();
+  return x > b.left && x < b.right && y > b.top && y < b.bottom;
+}).sort((a, b) => b.el.style.zIndex - a.el.style.zIndex)[0];
+
+function drawStroke(h) {
+  ic.strokeStyle = col;
+  ic.lineWidth = Math.max(4, h.sz * 65);
+  ic.lineCap = 'round';
+  ic.shadowColor = col;
+  ic.shadowBlur = 8;
+  if (last) {
+    ic.beginPath();
+    ic.moveTo(last[0], last[1]);
+    ic.lineTo(h.x, h.y);
+    ic.stroke();
+  }
+  ic.shadowBlur = 0;
+  last = [h.x, h.y];
+}
+
+function triggerClick(el) {
+  if (!el) return;
+  if (el.dataset && el.dataset.act) act(el);
+  else el.click();
+}
+
+// Classify 5 MediaPipe Hand Gestures
+function classifyHand(l, i) {
+  const sz = D(l[0], l[9]);
+  const ratio = D(l[4], l[8]) / sz;
+  pin[i] = pin[i] ? ratio < 0.48 : ratio < 0.30;
+
+  const idxExt = D(l[8], l[0]) > D(l[6], l[0]) * 1.12;
+  const midExt = D(l[12], l[0]) > D(l[10], l[0]) * 1.12;
+  const rngExt = D(l[16], l[0]) > D(l[14], l[0]) * 1.12;
+  const pnkExt = D(l[20], l[0]) > D(l[18], l[0]) * 1.12;
+  const thmExt = D(l[4], l[17]) > D(l[3], l[17]) * 1.05;
+
+  const palm = idxExt && midExt && rngExt && pnkExt && thmExt && !pin[i];
+  const peace = idxExt && midExt && !rngExt && !pnkExt && !pin[i];
+  const fist = !idxExt && !midExt && !rngExt && !pnkExt && !pin[i];
+
+  const [tx, ty] = S(l[8]);
+  const [ax, ay] = S(l[4]);
+  return {
+    i,
+    pin: pin[i],
+    palm,
+    peace,
+    fist,
+    x: pin[i] ? (tx + ax) / 2 : tx,
+    y: pin[i] ? (ty + ay) / 2 : ty,
+    sz,
+    c: S(l[9])
+  };
+}
+
+function processHands(hs) {
+  const now = performance.now();
+
+  // Hold-based Gestures: Open Palm (Menu), Peace Sign (Air Draw), Closed Fist (Clean View)
+  hs.forEach(h => {
+    const gType = h.palm ? 'palm' : h.peace ? 'peace' : h.fist ? 'fist' : null;
+    const st = holdState[h.i];
+    if (gType && now > cool) {
+      if (st.type === gType && Math.hypot(h.c[0] - st.x, h.c[1] - st.y) < 34) {
+        // Draw progress ring around hand center
+        const pct = Math.min(1, (now - st.t) / 750);
+        fc.strokeStyle = gType === 'palm' ? '#22d3ee' : gType === 'peace' ? '#f472b6' : '#facc15';
+        fc.lineWidth = 3;
+        fc.beginPath();
+        fc.arc(h.c[0], h.c[1], 26, -Math.PI / 2, -Math.PI / 2 + pct * Math.PI * 2);
+        fc.stroke();
+
+        if (!st.fired && now - st.t > 750) {
+          st.fired = true;
+          cool = now + 1300;
+          if (gType === 'palm') menuOn ? hideMenu() : showMenu(h.c[0], h.c[1]);
+          else if (gType === 'peace') setDraw(!drawing);
+          else if (gType === 'fist') toggleCleanView();
+        }
+      } else {
+        holdState[h.i] = { type: gType, x: h.c[0], y: h.c[1], t: now, fired: false };
+      }
+    } else {
+      holdState[h.i] = { type: null, x: 0, y: 0, t: 0, fired: false };
+    }
+  });
+
+  // Pinch & Two-Hand Pinch Interactions
+  const P = hs.filter(h => h.pin);
+  if (P.length >= 2) {
+    drag = null;
+    last = null;
+    const d = Math.hypot(P[0].x - P[1].x, P[0].y - P[1].y);
+    if (!sc) {
+      const w = winAt(P[0].x, P[0].y) || winAt(P[1].x, P[1].y);
+      sc = w ? { w, d, s: w.s } : {};
+    } else if (sc.w) {
+      sc.w.s = clamp(sc.s * (d / sc.d));
+      place(sc.w);
+    }
+  } else {
+    if (sc?.w) save();
+    sc = null;
+    if (P.length === 1) {
+      const h = P[0];
+      if (!prevPin) {
+        const t = under(h.x, h.y);
+        if (t) triggerClick(t);
+        else if (!drawing) {
+          const w = winAt(h.x, h.y);
+          if (w) {
+            front(w);
+            w.el.classList.add('active-drag');
+            drag = { w, ox: h.x - w.x, oy: h.y - w.y };
+          }
+        }
+      } else if (drag) {
+        drag.w.x = h.x - drag.ox;
+        drag.w.y = h.y - drag.oy;
+        place(drag.w);
+      }
+      if (drawing && !under(h.x, h.y)) drawStroke(h);
+    } else {
+      if (drag) {
+        drag.w.el.classList.remove('active-drag');
+        save();
+      }
+      drag = null;
+      last = null;
+    }
+  }
+  prevPin = P.length;
+
+  // Point & Dwell (0.9s hover click)
+  const pt = hs.find(h => !h.pin && !h.palm && !h.fist);
+  if (pt) {
+    const t = under(pt.x, pt.y);
+    if (t && t === dw.el) {
+      if (!dw.f && now - dw.t > 900) {
+        dw.f = 1;
+        triggerClick(t);
+      }
+    } else {
+      dw = { el: t, t: now, f: 0 };
+    }
+  } else {
+    dw = {};
+  }
+
+  // Update Visual Cursors
+  document.querySelectorAll('.cur').forEach((c, i) => {
+    const h = hs[i];
+    if (!h) { c.style.display = 'none'; return; }
+    c.style.display = 'block';
+    c.style.left = h.x + 'px';
+    c.style.top = h.y + 'px';
+    c.classList.toggle('pin', h.pin);
+    if (h === pt && dw.el && !dw.f) {
+      const scale = 1 + Math.min(0.85, (now - dw.t) / 900);
+      c.style.transform = `scale(${scale})`;
+    } else {
+      c.style.transform = h.pin ? 'scale(0.85)' : 'none';
+    }
+  });
+}
+
+function onResults(r) {
+  const L = r.multiHandLandmarks || [];
+  fc.clearRect(0, 0, fx.width, fx.height);
+
+  const hs = L.map((l, i) => {
+    fc.strokeStyle = 'rgba(255,255,255,0.75)';
+    fc.lineWidth = 2;
+    fc.beginPath();
+    for (const [a, b] of CONN) {
+      const p = S(l[a]), q = S(l[b]);
+      fc.moveTo(p[0], p[1]);
+      fc.lineTo(q[0], q[1]);
+    }
+    fc.stroke();
+
+    fc.fillStyle = '#22d3ee';
+    for (const p of l) {
+      const [x, y] = S(p);
+      fc.beginPath();
+      fc.arc(x, y, 3, 0, Math.PI * 2);
+      fc.fill();
+    }
+    return classifyHand(l, i);
+  });
+
+  for (let i = L.length; i < 2; i++) {
+    pin[i] = false;
+    holdState[i] = { type: null, x: 0, y: 0, t: 0, fired: false };
+  }
+  processHands(hs);
+}
+
+// Zero-Dependency Offline Optical Skin-Centroid Fallback
+function runOpticalFallback() {
+  fc.clearRect(0, 0, fx.width, fx.height);
+  if (vid.readyState < 2) return;
+
+  optCtx.drawImage(vid, 0, 0, 96, 72);
+  const img = optCtx.getImageData(0, 0, 96, 72).data;
+
+  let sumX = 0, sumY = 0, count = 0;
+  for (let y = 0; y < 72; y++) {
+    for (let x = 0; x < 96; x++) {
+      const idx = (y * 96 + x) * 4;
+      const r = img[idx], g = img[idx + 1], b = img[idx + 2];
+      // YCbCr skin-tone cluster detection
+      const cb = 128 - 0.168736 * r - 0.331264 * g + 0.5 * b;
+      const cr = 128 + 0.5 * r - 0.418688 * g - 0.081312 * b;
+      if (r > 75 && g > 35 && b > 20 && r > g && r > b && Math.abs(r - g) > 12 && cb >= 77 && cb <= 127 && cr >= 133 && cr <= 173) {
+        sumX += x;
+        sumY += y;
+        count++;
+      }
+    }
+  }
+
+  if (count > 22 && count < 3800) {
+    const nx = (sumX / count) / 96;
+    const ny = (sumY / count) / 72;
+    const [sx, sy] = S({ x: nx, y: ny });
+
+    const speed = prevOptPoint ? Math.hypot(sx - prevOptPoint[0], sy - prevOptPoint[1]) : 99;
+    optStillFrames = speed < 14 ? optStillFrames + 1 : 0;
+    prevOptPoint = [sx, sy];
+
+    // Hold still for ~24 frames (~0.8s) simulates a pinch/click in optical mode
+    const simulatedPinch = optStillFrames > 24;
+    const radius = Math.sqrt(count) * 2.2;
+
+    fc.strokeStyle = simulatedPinch ? '#22d3ee' : 'rgba(255,255,255,0.75)';
+    fc.lineWidth = 2.5;
+    fc.beginPath();
+    fc.arc(sx, sy, clamp(radius, 18, 52), 0, Math.PI * 2);
+    fc.stroke();
+
+    processHands([{
+      i: 0,
+      pin: simulatedPinch,
+      palm: false,
+      peace: false,
+      fist: false,
+      x: sx,
+      y: sy,
+      sz: 0.14,
+      c: [sx, sy]
+    }]);
+  } else {
+    prevOptPoint = null;
+    optStillFrames = 0;
+    processHands([]);
+  }
+}
+
+async function loop() {
+  if (vid.readyState >= 2 && !busy) {
+    busy = true;
+    try {
+      if (hands && !useOpticalFallback) {
+        await hands.send({ image: vid });
+      } else {
+        runOpticalFallback();
+      }
+    } catch (e) {
+      useOpticalFallback = true;
+      $('#enginePill').textContent = 'Tracking: Optical Fallback';
+    }
+    busy = false;
+  }
+  requestAnimationFrame(loop);
+}
+
+// Camera Permission Handling
+function updatePermBadge(state) {
+  const el = $('#permStatus');
+  if (!el) return;
+  el.className = state === 'granted' ? 'granted' : state === 'denied' ? 'denied' : '';
+  el.textContent = state === 'granted'
+    ? '✅ Camera Permission: Allowed'
+    : state === 'denied'
+    ? '❌ Camera Permission: Blocked'
+    : '📷 Camera Permission: Required';
+}
+
+if (navigator.permissions?.query) {
+  navigator.permissions.query({ name: 'camera' }).then(res => {
+    updatePermBadge(res.state);
+    res.onchange = () => updatePermBadge(res.state);
+  }).catch(() => {});
+}
+
+async function requestCameraStream(mode = facing) {
+  // Optional Capacitor / Cordova wrapper hooks
+  try {
+    const capCam = window.Capacitor?.Plugins?.Camera;
+    if (capCam?.requestPermissions) await capCam.requestPermissions({ permissions: ['camera'] });
+  } catch (e) {}
+  try {
+    const cordPerm = window.cordova?.plugins?.permissions;
+    if (cordPerm) await new Promise(r => cordPerm.requestPermission(cordPerm.CAMERA, r, r));
+  } catch (e) {}
+
+  if (!navigator.mediaDevices?.getUserMedia) {
+    throw new Error('Camera API blocked in this frame. Open over HTTPS/localhost or tap "Launch Spatial HUD (No Camera)" below.');
+  }
+
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({
+      video: { facingMode: { ideal: mode }, width: { ideal: 1280 }, height: { ideal: 720 } },
+      audio: false
+    });
+    updatePermBadge('granted');
+    return stream;
+  } catch (err) {
+    if (err?.name === 'NotAllowedError' || err?.name === 'PermissionDeniedError' || err?.name === 'SecurityError') {
+      updatePermBadge('denied');
+      throw err;
+    }
+    const fallback = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
+    updatePermBadge('granted');
+    return fallback;
+  }
+}
+
+async function flipCamera() {
+  if (!cameraActive) return;
+  facing = facing === 'environment' ? 'user' : 'environment';
+  try {
+    if (vid.srcObject) vid.srcObject.getTracks().forEach(t => t.stop());
+    vid.srcObject = await requestCameraStream(facing);
+    vid.classList.toggle('mirror', facing === 'user');
+    await vid.play();
+    showToast(facing === 'user' ? 'Front Camera (Mirrored)' : 'Back Camera');
+  } catch (e) {
+    facing = facing === 'environment' ? 'user' : 'environment';
+    showToast('Camera switch unavailable');
+  }
+}
+
+function launchWorkspace(withCamera) {
+  $('#intro').remove();
+  size();
+  initGyroscope();
+
+  if (withCamera) {
+    cameraActive = true;
+    $('#flip').style.display = 'block';
+    $('#enginePill').style.display = 'block';
+    $('#enginePill').textContent = useOpticalFallback ? 'Tracking: Optical Fallback' : 'Tracking: MediaPipe 21-Pt';
+    loop();
+  } else {
+    $('#spatialBg').style.display = 'block';
+    $('#enginePill').style.display = 'block';
+    $('#enginePill').textContent = 'HUD Mode (Touch / Gyro)';
+  }
+
+  const saved = Object.keys(load()).filter(k => APPS[k]);
+  (saved.length ? saved : ['clock', 'synth']).forEach(openWin);
+  $('#help').style.display = 'block';
+}
+
+$('#go').onclick = async () => {
+  const st = $('#st');
+  try {
+    st.textContent = 'Requesting camera permission…';
+    vid.srcObject = await requestCameraStream(facing);
+    vid.classList.toggle('mirror', facing === 'user');
+    await vid.play();
+
+    try { await document.documentElement.requestFullscreen(); } catch (e) {}
+
+    if (typeof Hands !== 'undefined') {
+      st.textContent = 'Initializing 21-point hand tracking…';
+      try {
+        hands = new Hands({
+          locateFile: f => `https://cdn.jsdelivr.net/npm/@mediapipe/hands@0.4.1675469240/${f}`
+        });
+        hands.setOptions({
+          maxNumHands: 2,
+          modelComplexity: 0,
+          minDetectionConfidence: 0.6,
+          minTrackingConfidence: 0.5
+        });
+        hands.onResults(onResults);
+        await hands.initialize();
+        useOpticalFallback = false;
+      } catch (mpErr) {
+        useOpticalFallback = true;
+      }
+    } else {
+      useOpticalFallback = true;
+    }
+
+    launchWorkspace(true);
+  } catch (e) {
+    if (e?.name === 'NotAllowedError' || e?.name === 'PermissionDeniedError' || e?.name === 'SecurityError') {
+      st.textContent = 'Camera permission denied. Enable Camera in site/app permissions, or tap "Launch Spatial HUD (No Camera)" below.';
+    } else if (e?.name === 'NotFoundError') {
+      st.textContent = 'No camera detected. Tap "Launch Spatial HUD (No Camera)" below.';
+    } else {
+      st.textContent = e?.message || 'Camera unavailable. You can still launch Spatial HUD without a camera.';
+    }
+  }
+};
+
+$('#hudOnly').onclick = () => launchWorkspace(false);
+</script>
+</body>
+</html>
