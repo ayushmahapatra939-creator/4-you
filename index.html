@@ -1,0 +1,915 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="theme-color" content="#000000"><title>AR Hand OS 3D</title>
+<style>
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;overflow:hidden;background:#000;font:14px system-ui,sans-serif;color:#fff;user-select:none}
+.eye{position:absolute;top:0;left:0;width:100%;height:100%;overflow:hidden;background:#000}
+#e1{display:none}
+body.vr #e0{width:50%}
+body.vr #e1{display:block;left:50%;width:50%}
+.eye video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;pointer-events:none}
+.eye canvas{position:absolute;inset:0;pointer-events:none}
+.bg-grid{position:absolute;inset:0;background:radial-gradient(circle at 50% 45%,#152238 0%,#07090f 75%),repeating-linear-gradient(0deg,#22d3ee12 0 1px,transparent 1px 44px),repeating-linear-gradient(90deg,#22d3ee12 0 1px,transparent 1px 44px);display:none;touch-action:none}
+body.demo .bg-grid{display:block}
+.world{position:absolute;inset:0;width:100%;height:100%;perspective:600px;pointer-events:none;transform-style:preserve-3d}
+.win{position:absolute;left:50%;top:50%;transform-origin:50% 50%;background:#12141b;border-radius:16px;overflow:hidden;box-shadow:0 16px 48px #000d,0 0 0 1px #fff3;visibility:hidden;pointer-events:auto;transform-style:preserve-3d;transition:box-shadow .15s}
+.win.grabbed{box-shadow:0 22px 60px #22d3ee55,0 0 0 2px #22d3ee}
+#e1 .win{pointer-events:none!important}
+body.dragging .win iframe{pointer-events:none!important}
+
+/* Window Title Bar (42px grab handle + Z-Axis controls) */
+.bar{height:42px;display:flex;align-items:center;gap:4px;padding:0 8px;background:linear-gradient(180deg,#242836f2,#191c26f2);font-size:12px;touch-action:none;border-bottom:1px solid #fff2;cursor:grab}
+.bar span{flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-weight:600;padding-left:2px}
+.bar b{min-width:28px;height:28px;padding:0 5px;display:grid;place-items:center;background:#fff2;border-radius:7px;font-size:12px;cursor:pointer;touch-action:manipulation}
+.bar b.on{background:#22d3ee;color:#000}
+.bar b.ztag{background:#22d3ee22;color:#22d3ee;font-variant-numeric:tabular-nums;font-size:11px}
+
+/* Content Area - Direct Touch & Scroll Enabled */
+.app-body{height:calc(100% - 42px);width:100%;overflow:auto;-webkit-overflow-scrolling:touch;touch-action:pan-x pan-y pinch-zoom;pointer-events:auto;position:relative}
+.win iframe{width:100%;height:calc(100% - 42px);border:0;display:block;background:#fff;pointer-events:auto;touch-action:pan-x pan-y pinch-zoom}
+.win input,.win textarea{user-select:text;-webkit-user-select:text;touch-action:manipulation}
+
+/* YouTube Player with Skip & Seek Controls */
+.yt-app{display:flex;flex-direction:column;height:100%;width:100%;background:#0d0f14}
+.yt-top{display:flex;gap:4px;padding:5px 6px;background:#181b24;border-bottom:1px solid #fff1;flex-shrink:0}
+.yt-top input{flex:1;min-width:60px;height:28px;border-radius:8px;border:1px solid #fff2;background:#0d0f14;color:#fff;padding:0 8px;font-size:12px;outline:none}
+.yt-top button{border:0;border-radius:8px;background:#ef4444;color:#fff;font-weight:700;padding:0 10px;height:28px;font-size:12px;cursor:pointer;touch-action:manipulation}
+.yt-frame-wrap{flex:1;position:relative;min-height:120px;background:#000}
+.yt-frame-wrap iframe{width:100%;height:100%;border:0;display:block}
+.yt-ctrl{display:flex;align-items:center;gap:5px;padding:6px 8px;background:#161922;border-top:1px solid #fff2;flex-shrink:0}
+.yt-ctrl button{border:0;background:#272c3a;color:#fff;height:30px;padding:0 8px;border-radius:8px;font-size:12px;font-weight:700;cursor:pointer;touch-action:manipulation;white-space:nowrap}
+.yt-ctrl button.play{background:#ef4444;min-width:36px}
+.yt-seek{flex:1;accent-color:#ef4444;height:6px;min-width:50px;touch-action:pan-x}
+.yt-time{font-size:11px;opacity:.8;font-variant-numeric:tabular-nums;white-space:nowrap}
+
+/* Chrome Browser UI */
+.chrome-app{display:flex;flex-direction:column;height:100%;width:100%;background:#16181f}
+.chrome-bar{display:flex;align-items:center;gap:4px;padding:5px 6px;background:#1e212b;border-bottom:1px solid #fff2;flex-shrink:0}
+.chrome-bar button{border:0;background:#2a2f3d;color:#fff;min-width:26px;height:28px;border-radius:7px;font-size:12px;font-weight:600;padding:0 6px;cursor:pointer;touch-action:manipulation}
+.chrome-bar button.go-btn{background:#22d3ee;color:#000;font-weight:700}
+.chrome-url{flex:1;min-width:70px;height:28px;border-radius:14px;border:1px solid #fff2;background:#0f1117;color:#fff;padding:0 10px;font-size:12px;outline:none}
+.chrome-url:focus{border-color:#22d3ee}
+.bm-strip{display:flex;gap:5px;padding:4px 6px;background:#141720;border-bottom:1px solid #fff1;overflow-x:auto;scrollbar-width:none;flex-shrink:0}
+.bm-strip::-webkit-scrollbar{display:none}
+.bm-strip button{flex:0 0 auto;border:1px solid #fff2;background:#222634;color:#e5e7eb;border-radius:12px;padding:4px 9px;font-size:11px;cursor:pointer;touch-action:manipulation}
+.chrome-scroll-wrap{flex:1;overflow:auto;-webkit-overflow-scrolling:touch;position:relative;background:#fff}
+.chrome-app iframe.chrome-frame{width:100%;height:100%;min-height:100%;border:0;display:block;background:#fff;pointer-events:auto;touch-action:pan-x pan-y pinch-zoom}
+
+/* Built-in Apps */
+.clk{height:100%;display:grid;place-items:center;font-size:40px;font-weight:700;letter-spacing:1px}
+.calc{display:grid;grid-template-rows:54px 1fr;height:100%;padding:8px;gap:6px;background:#0f1115}
+.calc-out{background:#1b1f27;border-radius:10px;padding:8px 12px;font-size:24px;font-weight:700;text-align:right;overflow:hidden;display:flex;align-items:center;justify-content:flex-end}
+.calc-keys{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
+.calc-keys button{border:0;border-radius:10px;background:#232834;color:#fff;font-size:17px;font-weight:600;touch-action:manipulation}
+.calc-keys button.op{background:#22d3ee33;color:#22d3ee}
+.calc-keys button.eq{background:#22d3ee;color:#000}
+.notes{display:flex;flex-direction:column;height:100%;padding:8px;gap:6px;background:#14161c}
+.notes textarea{flex:1;width:100%;background:#1d2029;color:#fff;border:1px solid #fff2;border-radius:10px;padding:10px;font:14px system-ui,sans-serif;resize:none;outline:none}
+.notes-bar{display:flex;gap:6px}
+.notes-bar button{flex:1;padding:7px;border:0;border-radius:8px;background:#262b36;color:#fff;font-weight:600;touch-action:manipulation}
+
+/* HUD, Reticle Cursor & Modals */
+.hud{position:absolute;inset:0;pointer-events:none}
+.hud>*{pointer-events:auto}
+.menu{position:absolute;width:0;height:0;display:none;touch-action:none}
+.menu i{position:absolute;width:54px;height:54px;margin:-27px 0 0 -27px;border-radius:50%;display:grid;place-items:center;font-style:normal;font-size:21px;box-shadow:0 4px 14px #0008;border:2px solid #fff6;touch-action:none;cursor:pointer}
+.pal{position:absolute;left:10px;top:50%;transform:translateY(-50%);display:none;flex-direction:column;gap:10px;touch-action:none}
+.dock{position:absolute;left:50%;bottom:max(10px,env(safe-area-inset-bottom));transform:translateX(-50%);display:flex;gap:8px;background:#000c;padding:8px 10px;border-radius:28px;backdrop-filter:blur(10px);max-width:95vw;overflow-x:auto;scrollbar-width:none;border:1px solid #fff2;touch-action:pan-x}
+.dock::-webkit-scrollbar{display:none}
+.pal i,.dock i{flex:0 0 44px;width:44px;height:44px;border-radius:50%;display:grid;place-items:center;font-style:normal;font-size:19px;background:#fff2;border:2px solid #fff4;position:relative;cursor:pointer;touch-action:manipulation}
+body.vr .dock{display:none}
+.chip{position:absolute;left:10px;top:max(10px,env(safe-area-inset-top));background:#000c;border:1px solid #fff2;border-radius:14px;padding:6px 11px;font-size:12px;pointer-events:none!important;max-width:90vw}
+.help{display:none;position:absolute;left:50%;bottom:78px;transform:translateX(-50%);width:min(340px,92%);line-height:1.5;border-radius:16px;background:#000e;border:1px solid #22d3ee55;padding:12px 16px;font-size:12.5px}
+.help h4{margin:0 0 5px;color:#22d3ee}
+
+/* AR Hand Reticle with Dwell Ring */
+.cur{position:absolute;width:38px;height:38px;margin:-19px;pointer-events:none;display:none;z-index:9000}
+.cur svg{width:100%;height:100%;transform:rotate(-90deg)}
+.cur circle.bg{fill:none;stroke:#ffffff55;stroke-width:3}
+.cur circle.fg{fill:none;stroke:#22d3ee;stroke-width:3.5;stroke-dasharray:100;stroke-dashoffset:100;transition:stroke-dashoffset .05s linear}
+.cur .dot{position:absolute;left:50%;top:50%;width:8px;height:8px;margin:-4px;border-radius:50%;background:#fff}
+.cur.hover circle.bg{stroke:#22d3eeaa}
+.cur.pin .dot{background:#22d3ee;transform:scale(1.6);box-shadow:0 0 12px #22d3ee}
+.cur.pin circle.bg{stroke:#22d3ee;fill:#22d3ee33}
+.ar-hover{outline:2px solid #22d3ee!important;box-shadow:0 0 14px #22d3ee88!important}
+
+.rip{position:absolute;width:22px;height:22px;margin:-11px;border:3px solid #22d3ee;border-radius:50%;animation:rp .45s forwards;pointer-events:none!important;z-index:9001}
+@keyframes rp{to{transform:scale(3.6);opacity:0}}
+
+#intro,#addModal{position:fixed;inset:0;z-index:99999;background:#000;display:grid;place-items:center;text-align:center;padding:20px}
+#addModal{display:none;background:#000b;backdrop-filter:blur(8px);z-index:100001}
+.modal-box{background:#181a20;border:1px solid #fff2;border-radius:22px;padding:18px;width:min(380px,95vw);max-height:88vh;overflow-y:auto;text-align:left;box-shadow:0 20px 60px #000}
+.modal-box h3{margin:0 0 10px;font-size:18px;display:flex;justify-content:space-between;align-items:center}
+.tabs{display:flex;gap:6px;margin-bottom:12px}
+.tabs button{flex:1;padding:8px 6px;border:0;border-radius:10px;background:#252832;color:#fff;font-size:12px;font-weight:600;cursor:pointer}
+.tabs button.active{background:#22d3ee;color:#000}
+.field{margin-bottom:10px}
+.field label{display:block;font-size:12px;opacity:.75;margin-bottom:4px}
+.field input{width:100%;padding:10px;border-radius:10px;border:1px solid #fff2;background:#101216;color:#fff;font-size:14px;outline:none;user-select:text;-webkit-user-select:text}
+.presets{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:12px}
+.presets button{padding:6px 10px;border:1px solid #fff2;border-radius:14px;background:#222630;color:#fff;font-size:12px;cursor:pointer}
+.save-btn{width:100%;padding:12px;border:0;border-radius:12px;background:#22d3ee;color:#000;font-weight:700;font-size:15px;margin-top:4px;cursor:pointer}
+.custom-list{margin-top:14px;border-top:1px solid #fff2;padding-top:10px}
+.custom-item{display:flex;align-items:center;justify-content:space-between;padding:7px 8px;background:#22252e;border-radius:10px;margin-bottom:6px;font-size:13px}
+.custom-item button{border:0;background:#ef444433;color:#f87171;padding:4px 8px;border-radius:6px;font-weight:700;cursor:pointer}
+#perm{position:fixed;inset:0;z-index:100000;background:#000a;display:none;place-items:center;padding:20px}
+#perm>div{background:#1c1c1e;border-radius:22px;padding:22px;max-width:340px;width:100%;box-shadow:0 20px 60px #000}
+#perm h3{margin:0 0 6px;font-size:18px}
+#perm .row{display:flex;gap:12px;align-items:center;margin:14px 0;text-align:left}
+#perm .row i{font-style:normal;font-size:26px}
+#perm .row small{display:block;opacity:.65;margin-top:2px}
+#perm .btns{display:flex;gap:10px;margin-top:18px}
+#perm button{flex:1;padding:12px;border:0;border-radius:14px;font-size:16px;font-weight:600;cursor:pointer}
+.intro-btns{display:flex;flex-direction:column;gap:10px;align-items:center;margin-top:14px}
+#go{font-size:17px;padding:14px 32px;border:0;border-radius:30px;background:#22d3ee;color:#000;font-weight:700;width:240px;cursor:pointer}
+#demoGo{font-size:14px;padding:11px 24px;border:1px solid #fff3;border-radius:30px;background:#181b24;color:#fff;font-weight:600;width:240px;cursor:pointer}
+</style>
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands@0.4.1675469240/hands.js" crossorigin="anonymous"></script>
+</head><body>
+<div id="perm"><div><h3>Allow access?</h3><div style="opacity:.75">AR Hand OS needs these permissions:</div>
+<div class="row"><i>📷</i><div><b>Camera</b><small>To see the room and track your hands</small></div></div>
+<div class="row"><i>🎤</i><div><b>Microphone</b><small>For audio and voice features. Nothing is recorded or uploaded.</small></div></div>
+<div class="btns"><button id="deny" style="background:#333;color:#fff">Don't allow</button><button id="allow" style="background:#22d3ee;color:#000">Allow</button></div></div></div>
+
+<div id="addModal">
+  <div class="modal-box">
+    <h3><span>➕ Add App to AR OS</span><button id="closeAdd" style="border:0;background:#333;color:#fff;width:30px;height:30px;border-radius:50%;font-size:16px;cursor:pointer">×</button></h3>
+    <div class="tabs">
+      <button class="active" data-tab="url">🌐 Web App</button>
+      <button data-tab="html">📄 .HTML App</button>
+      <button data-tab="android">📱 Phone App</button>
+    </div>
+
+    <div id="tab-url">
+      <div class="presets">
+        <button data-pre="Google|🔍|https://www.google.com/webhp?igu=1">🔍 Google</button>
+        <button data-pre="Poki Games|🎮|https://poki.com">🎮 Poki</button>
+        <button data-pre="Wikipedia|📚|https://en.m.wikipedia.org">📚 Wiki</button>
+        <button data-pre="Duck AI|🤖|https://duckduckgo.com/?q=DuckDuckGo+AI+Chat&ia=chat">🤖 AI Chat</button>
+      </div>
+      <div class="field"><label>App Name</label><input id="uName" placeholder="e.g. Google / My Site"></div>
+      <div class="field"><label>Icon (Emoji)</label><input id="uIcon" value="🌐" maxlength="4"></div>
+      <div class="field"><label>Website / Web App URL</label><input id="uSrc" placeholder="https://example.com"></div>
+      <button class="save-btn" id="saveUrl">Add Web App</button>
+    </div>
+
+    <div id="tab-html" style="display:none">
+      <p style="font-size:12px;opacity:.75;margin:0 0 10px">Select any single-file <b>.html</b> app or game from your phone. Finger touch and hand pinch both trigger clicks and scrolling inside it.</p>
+      <div class="field"><label>App Name</label><input id="hName" placeholder="e.g. My 3D App / Game"></div>
+      <div class="field"><label>Icon (Emoji)</label><input id="hIcon" value="⚡" maxlength="4"></div>
+      <div class="field"><label>Select .HTML File</label><input id="hFile" type="file" accept=".html,.htm,text/html"></div>
+      <button class="save-btn" id="saveHtml">Import HTML App</button>
+    </div>
+
+    <div id="tab-android" style="display:none">
+      <p style="font-size:12px;opacity:.75;margin:0 0 10px">Launch installed Android apps directly from AR OS:</p>
+      <div class="presets">
+        <button data-pkg="Phone Chrome|🌐|com.android.chrome">🌐 Chrome</button>
+        <button data-pkg="WhatsApp|💬|com.whatsapp">💬 WhatsApp</button>
+        <button data-pkg="YouTube|📺|com.google.android.youtube">📺 YouTube</button>
+        <button data-pkg="Instagram|📸|com.instagram.android">📸 Instagram</button>
+        <button data-pkg="Free Fire|🔥|com.dts.freefireth">🔥 Free Fire</button>
+      </div>
+      <div class="field"><label>App Name</label><input id="aName" placeholder="e.g. WhatsApp"></div>
+      <div class="field"><label>Icon (Emoji)</label><input id="aIcon" value="📱" maxlength="4"></div>
+      <div class="field"><label>Android Package Name or URI</label><input id="aPkg" placeholder="e.g. com.whatsapp"></div>
+      <button class="save-btn" id="saveAndroid">Add App Shortcut</button>
+    </div>
+
+    <div class="custom-list" id="customList"></div>
+  </div>
+</div>
+
+<div id="intro"><div><h1>AR Hand OS 3D</h1>
+<p style="opacity:.75;max-width:330px;margin:0 auto">3D Z-Axis Floating Windows • YouTube Skip/Seek • Chrome Browser • Smart Pinch Click & Move</p>
+<div class="intro-btns">
+  <button id="go">Start AR (Camera)</button>
+  <button id="demoGo">Preview Mode (No Camera)</button>
+</div>
+<p id="st" style="opacity:.85;margin-top:12px;max-width:320px"></p></div></div>
+
+<script>
+const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)],WIN={},clamp=(v,a=.35,b=2.6)=>Math.max(a,Math.min(b,v)),D=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
+const CHROME_HOME='https://www.google.com/webhp?igu=1';
+const DEFAULT_YT_ID='aqz-KE-bpKQ';
+
+const BASE_APPS={
+  yt:{t:'YouTube',icon:'▶',col:'#ef4444',w:460,h:335,type:'yt'},
+  chrome:{t:'Chrome',icon:'🌐',col:'#4285f4',w:480,h:360,type:'chrome'},
+  calc:{t:'Calculator',icon:'🧮',col:'#0ea5e9',w:260,h:340,type:'calc'},
+  notes:{t:'Notes',icon:'📝',col:'#f59e0b',w:300,h:260,type:'notes'},
+  stocks:{t:'Markets',icon:'📈',col:'#22c55e',w:440,h:300,type:'url',src:'https://s.tradingview.com/widgetembed/?symbol=NASDAQ%3ANVDA&interval=D&theme=dark&style=1&hidesidetoolbar=1'},
+  clock:{t:'Clock',icon:'🕒',col:'#3b82f6',w:210,h:115,type:'clock'}
+};
+
+let CUSTOM_APPS={};
+try{CUSTOM_APPS=JSON.parse(localStorage.getItem('arhud_custom_apps')||'{}')}catch(e){CUSTOM_APPS={}}
+const getApps=()=>({...BASE_APPS,...CUSTOM_APPS});
+const saveCustomApps=()=>{try{localStorage.setItem('arhud_custom_apps',JSON.stringify(CUSTOM_APPS))}catch(e){chip('Storage full! Try smaller HTML file.')}};
+
+// ---- 3D MATH WITH REAL Z-AXIS DEPTH ----
+const rad=Math.PI/180,wrap=a=>Math.atan2(Math.sin(a),Math.cos(a));
+const mul=(A,B)=>A.map(r=>[0,1,2].map(j=>r[0]*B[0][j]+r[1]*B[1][j]+r[2]*B[2][j]));
+const Rz=a=>{const c=Math.cos(a),s=Math.sin(a);return[[c,-s,0],[s,c,0],[0,0,1]]};
+const Rx=a=>{const c=Math.cos(a),s=Math.sin(a);return[[1,0,0],[0,c,-s],[0,s,c]]};
+const Ry=a=>{const c=Math.cos(a),s=Math.sin(a);return[[c,0,s],[0,1,0],[-s,0,c]]};
+let R=[[1,0,0],[0,0,-1],[0,1,0]],home=null,PER=600,DIST=960,demoYaw=0,demoPitch=0,demoMode=false;
+const toCss=v=>{const d=[0,1,2].map(j=>R[0][j]*v[0]+R[1][j]*v[1]+R[2][j]*v[2]);return[d[0],-d[1],d[2]]};
+
+function mat(w,sh,k){
+  const yw=(home||0)+w.yaw,cp=Math.cos(w.pitch),sp=Math.sin(w.pitch),sy=Math.sin(yw),cy=Math.cos(yw);
+  const s=(w.s||1)*k;
+  const d3=DIST*(w.z||1); // Real Z-Axis depth distance
+  const eyeShift=sh/Math.max(0.45,w.z||1);
+  const r=toCss([cy*s,-sy*s,0]),d=toCss([sy*sp*s,cy*sp*s,-cp*s]),n=toCss([-sy*cp,-cy*cp,-sp]),p=toCss([sy*cp*d3,cy*cp*d3,sp*d3]);
+  return{vis:p[2]<-.12*d3,m:`matrix3d(${r},0,${d},0,${n},0,${p[0]+eyeShift},${p[1]},${p[2]+PER},1)`};
+}
+function ray(x,y,cx,cy){
+  const v=[x-cx,cy-y,-PER],e=[0,1,2].map(i=>R[i][0]*v[0]+R[i][1]*v[1]+R[i][2]*v[2]);
+  return{yaw:wrap(Math.atan2(e[0],e[1])-(home||0)),pitch:Math.atan2(e[2],Math.hypot(e[0],e[1]))};
+}
+
+const vr=()=>document.body.classList.contains('vr');
+let boostZ=10,drawing=false,col='#22d3ee',menuOn=false,cool=0,hands,stream,busy=false,last=null,drag=null,pendingPinch=null,sc=null,dw={},prevPin=0,hasO=false,calcExpr='',hoverEl=null;
+const pin=[false,false],palmP=[null,null],palmT=[0,0];
+
+// Crisp WebAudio Click Feedback
+let actx=null;
+function clickSound(freq=720){
+  try{
+    if(!actx)actx=new (window.AudioContext||window.webkitAudioContext)();
+    const o=actx.createOscillator(),g=actx.createGain();
+    o.frequency.value=freq;g.gain.setValueAtTime(0.06,actx.currentTime);
+    g.gain.exponentialRampToValueAtTime(0.001,actx.currentTime+0.045);
+    o.connect(g);g.connect(actx.destination);o.start();o.stop(actx.currentTime+0.05);
+  }catch(e){}
+}
+
+const PAL=['#22d3ee','#4ade80','#facc15','#f472b6','#ffffff'].map(c=>`<i data-act="color" data-c="${c}" style="background:${c}"></i>`).join('')+'<i data-act="clear" style="background:#333">🗑</i><i data-act="draw" style="background:#16a34a">✓</i>';
+const HUD=`<div class="menu"></div><div class="pal">${PAL}</div><div class="dock"></div><div class="chip">Tap Start AR</div><div class="help" data-act="hidehelp"><h4>3D Controls & Gestures</h4>• <b>Quick Pinch / 0.65s Point Hold</b> = Click button<br>• <b>Pinch + Drag (&gt;18px) or Title Bar</b> = Move in 3D<br>• <b>Two-Hand Pinch Spread</b> = Z-Axis Zoom In / Out<br>• <b>🔍+ / 🔍− on Window</b> = Bring closer / push farther<br>• <b>YouTube</b>: Use ⏪ 10s / 10s ⏩ &amp; seek bar to skip</div>`;
+const CUR_HTML=`<svg viewBox="0 0 36 36"><circle class="bg" cx="18" cy="18" r="15"/><circle class="fg" cx="18" cy="18" r="15"/></svg><div class="dot"></div>`;
+
+const EY=[0,1].map(k=>{
+  const e=document.createElement('div');e.className='eye';e.id='e'+k;
+  e.innerHTML=`<video playsinline muted autoplay></video><div class="bg-grid"></div><div class="world"></div><canvas></canvas><canvas></canvas><div class="hud">${HUD}</div><div class="cur">${CUR_HTML}</div><div class="cur">${CUR_HTML}</div>`;
+  document.body.insertBefore(e,$('#perm'));const cv=[...e.querySelectorAll('canvas')];
+  return{e,v:e.querySelector('video'),bg:e.querySelector('.bg-grid'),w:e.querySelector('.world'),ink:cv[0].getContext('2d'),fx:cv[1].getContext('2d'),cv,cur:[...e.querySelectorAll('.cur')]};
+});
+
+function rebuildLaunchers(){
+  const apps=getApps(),appKeys=Object.keys(apps);
+  const menuItems=[
+    ...appKeys.map(id=>[id,apps[id].icon||'📱',apps[id].col||'#6366f1','open']),
+    ['add','➕','#06b6d4','addapp'],
+    ['draw','✎','#ec4899','draw'],
+    ['help','?','#f59e0b','help'],
+    ['all','✕','#64748b','closeall']
+  ];
+  const menuHTML=menuItems.map(([id,g,c,a],i)=>{
+    const t=(-90+i*360/menuItems.length)*rad;
+    return `<i data-act="${a}" data-id="${id}" style="left:${Math.cos(t)*114}px;top:${Math.sin(t)*114}px;background:${c}">${g}</i>`;
+  }).join('')+'<i data-act="hide" style="background:#333;width:40px;height:40px;margin:-20px 0 0 -20px">×</i>';
+
+  const dockItems=[
+    ...appKeys.map(id=>[id,apps[id].icon||'📱','open']),
+    ['add','➕','addapp'],
+    ['draw','✎','draw'],
+    ['home','⌖','home'],
+    ['vr','🥽','vr'],
+    ['menu','☰','menu']
+  ];
+  const dockHTML=dockItems.map(([id,g,a])=>`<i data-act="${a}" data-id="${id}">${g}</i>`).join('');
+
+  $$('.menu').forEach(m=>m.innerHTML=menuHTML);
+  $$('.dock').forEach(d=>d.innerHTML=dockHTML);
+}
+rebuildLaunchers();
+
+const EW=()=>EY[0].e.clientWidth;
+const size=()=>EY.forEach(y=>y.cv.forEach(c=>{c.width=y.e.clientWidth;c.height=innerHeight}));
+function calib(){const v=EY[0].v,vw=v.videoWidth||1280,vh=v.videoHeight||720,k=Math.max(EW()/vw,innerHeight/vh);PER=Math.max(vw,vh)*k*.78;DIST=PER*1.6;EY.forEach(y=>y.w.style.perspective=PER+'px')}
+addEventListener('resize',()=>{size();calib()});
+
+// Gyro + Demo Camera Pan
+function updateDemoRot(){
+  R=mul(mul(Rz(demoYaw),Rx(Math.PI/2+demoPitch)),[[1,0,0],[0,1,0],[0,0,1]]);
+}
+addEventListener('deviceorientation',e=>{
+  if(demoMode||e.alpha==null||e.beta==null)return;
+  const ang=((screen.orientation&&screen.orientation.angle)||window.orientation||0)*rad;
+  R=mul(mul(mul(Rz(e.alpha*rad),Rx(e.beta*rad)),Ry(e.gamma*rad)),Rz(-ang));hasO=true;if(home===null)recenter();
+});
+function recenter(){
+  if(demoMode){demoYaw=0;demoPitch=0;updateDemoRot();home=0;return}
+  let f=[-R[0][2],-R[1][2],-R[2][2]];if(Math.abs(f[2])>.85)f=[R[0][1],R[1][1],R[2][1]];home=Math.atan2(f[0],f[1]);
+}
+// Background drag in Preview Mode
+EY.forEach(y=>{
+  let pDrag=null;
+  y.bg.onpointerdown=e=>{pDrag={x:e.clientX,y:e.clientY,yaw:demoYaw,pitch:demoPitch}};
+  y.bg.onpointermove=e=>{
+    if(!pDrag)return;
+    demoYaw=pDrag.yaw-(e.clientX-pDrag.x)*0.004;
+    demoPitch=Math.max(-1.1,Math.min(1.1,pDrag.pitch+(e.clientY-pDrag.y)*0.004));
+    updateDemoRot();
+  };
+  y.bg.onpointerup=()=>pDrag=null;
+});
+
+const save=()=>{try{localStorage.setItem('arhud3',JSON.stringify(Object.fromEntries(Object.values(WIN).map(w=>[w.id,{yaw:w.yaw,pitch:w.pitch,z:w.z,s:w.s}]))))}catch(e){}};
+const load=()=>{try{return JSON.parse(localStorage.getItem('arhud3'))||{}}catch(e){return{}}};
+const front=w=>{w.boost=++boostZ};
+const tick=()=>$$('.clk').forEach(c=>c.textContent=new Date().toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'}));
+setInterval(tick,1000);
+function ctr(){return[EW()/2,innerHeight/2]}
+function grab(w,x,y){const a=ray(x,y,...ctr());w.gy=wrap(w.yaw-a.yaw);w.gp=w.pitch-a.pitch}
+function moveWin(w,x,y){if(w.lock)return;const a=ray(x,y,...ctr());w.yaw=wrap(a.yaw+w.gy);w.pitch=Math.max(-1.2,Math.min(1.2,a.pitch+w.gp))}
+
+function setWinZ(w,newZ){
+  if(!w)return;
+  w.z=clamp(newZ,0.35,2.6);
+  w.els.forEach(el=>{
+    const tag=el&&el.querySelector('.ztag');
+    if(tag)tag.textContent=w.z.toFixed(1)+'m';
+  });
+  chip(`Z-Axis Depth: ${w.z.toFixed(2)}m (${w.z<0.85?'Zoomed In':w.z>1.25?'Far':'Normal'})`);
+  save();
+}
+
+// ---- YouTube Skip / Seek / Load Helpers ----
+function extractYtId(input){
+  const s=(input||'').trim();
+  if(!s)return DEFAULT_YT_ID;
+  if(/^[a-zA-Z0-9_-]{11}$/.test(s))return s;
+  const m=s.match(/(?:v=|youtu\.be\/|embed\/|shorts\/)([a-zA-Z0-9_-]{11})/);
+  return m?m[1]:null;
+}
+function ytCmd(w,func,args=[]){
+  if(!w)return;
+  w.els.forEach(el=>{
+    const f=el&&el.querySelector('iframe');
+    if(f&&f.contentWindow)f.contentWindow.postMessage(JSON.stringify({event:'command',func,args}),'*');
+  });
+}
+function fmtTime(sec){
+  sec=Math.max(0,Math.floor(sec||0));
+  const m=Math.floor(sec/60),s=sec%60;
+  return `${String(m).padStart(2,'0')}:${String(s).padStart(2,'0')}`;
+}
+window.addEventListener('message',e=>{
+  if(typeof e.data!=='string'||!e.data.includes('infoDelivery'))return;
+  try{
+    const d=JSON.parse(e.data);
+    if(d.info&&typeof d.info.currentTime==='number'&&WIN.yt){
+      WIN.yt.curT=d.info.currentTime;
+      if(typeof d.info.duration==='number'&&d.info.duration>0)WIN.yt.durT=d.info.duration;
+      WIN.yt.els.forEach(el=>{
+        if(!el)return;
+        const sl=el.querySelector('.yt-seek'),tm=el.querySelector('.yt-time');
+        if(sl&&WIN.yt.durT>0)sl.value=Math.round((WIN.yt.curT/WIN.yt.durT)*100);
+        if(tm)tm.textContent=`${fmtTime(WIN.yt.curT)} / ${fmtTime(WIN.yt.durT)}`;
+      });
+    }
+  }catch(err){}
+});
+
+// ---- Chrome Navigation ----
+function normalizeUrl(raw){
+  const q=(raw||'').trim();
+  if(!q)return CHROME_HOME;
+  if(/^https?:\/\//i.test(q))return q;
+  if(!/\s/.test(q)&&q.includes('.'))return 'https://'+q;
+  return 'https://www.google.com/search?igu=1&q='+encodeURIComponent(q);
+}
+function chromeNav(w,raw,pushHist=true){
+  if(!w)return;
+  if(!w.hist){w.hist=[CHROME_HOME];w.hIdx=0}
+  const url=normalizeUrl(raw);
+  if(pushHist){
+    w.hist=w.hist.slice(0,w.hIdx+1);
+    if(w.hist[w.hIdx]!==url){w.hist.push(url);w.hIdx=w.hist.length-1}
+  }
+  w.els.forEach(el=>{
+    if(!el)return;
+    const inp=el.querySelector('.chrome-url');if(inp)inp.value=url;
+    const fr=el.querySelector('iframe.chrome-frame');if(fr)fr.src=url;
+  });
+}
+function openInRealChrome(url){
+  try{
+    const u=new URL(url);
+    location.href=`intent://${u.host}${u.pathname}${u.search}${u.hash}#Intent;scheme=${u.protocol.replace(':','')};package=com.android.chrome;S.browser_fallback_url=${encodeURIComponent(url)};end`;
+  }catch(e){window.open(url,'_blank')}
+  chip('Opening in Phone Chrome...');
+}
+
+function buildAppBody(w,a,k){
+  if(a.type==='yt'){
+    const vid=w.ytId||DEFAULT_YT_ID;
+    const src=`https://www.youtube.com/embed/${vid}?enablejsapi=1&playsinline=1&rel=0${k?'&mute=1':''}`;
+    return `<div class="app-body"><div class="yt-app">
+      <div class="yt-top">
+        <input class="yt-inp" type="text" placeholder="Paste YouTube link or Video ID...">
+        <button data-yt="load">Load</button>
+      </div>
+      <div class="yt-frame-wrap">
+        <iframe src="${src}" allow="autoplay; encrypted-media; fullscreen; picture-in-picture" allowfullscreen></iframe>
+      </div>
+      <div class="yt-ctrl">
+        <button data-yt="back10">⏪ 10s</button>
+        <button class="play" data-yt="toggle">⏯</button>
+        <button data-yt="fwd10">10s ⏩</button>
+        <input class="yt-seek" type="range" min="0" max="100" value="0">
+        <span class="yt-time">00:00 / 00:00</span>
+      </div>
+    </div></div>`;
+  }
+  if(a.type==='chrome'){
+    const startUrl=(w.hist&&w.hist[w.hIdx])||CHROME_HOME;
+    return `<div class="app-body"><div class="chrome-app">
+      <div class="chrome-bar">
+        <button data-ch="back" title="Back">◀</button>
+        <button data-ch="fwd" title="Forward">▶</button>
+        <button data-ch="reload" title="Reload">↻</button>
+        <input class="chrome-url" type="text" placeholder="Search Google or URL..." value="${startUrl}">
+        <button class="go-btn" data-ch="go">Go</button>
+        <button data-ch="scrup" title="Scroll Up">▲</button>
+        <button data-ch="scrdn" title="Scroll Down">▼</button>
+        <button data-ch="pin" title="Save to Dock">⭐</button>
+        <button data-ch="ext" title="Phone Chrome">↗</button>
+      </div>
+      <div class="bm-strip">
+        <button data-bm="https://www.google.com/webhp?igu=1">🔍 Google</button>
+        <button data-bm="https://poki.com">🎮 Poki</button>
+        <button data-bm="https://en.m.wikipedia.org">📚 Wiki</button>
+        <button data-bm="https://duckduckgo.com/?q=DuckDuckGo+AI+Chat&ia=chat">🤖 AI Chat</button>
+        <button data-bm="https://www.bing.com">🔎 Bing</button>
+        <button data-bm="https://archive.org">🏛 Archive</button>
+      </div>
+      <div class="chrome-scroll-wrap">
+        <iframe class="chrome-frame" src="${startUrl}" allow="autoplay; encrypted-media; fullscreen; clipboard-read; clipboard-write" allowfullscreen></iframe>
+      </div>
+    </div></div>`;
+  }
+  if(a.type==='clock') return '<div class="app-body"><div class="clk"></div></div>';
+  if(a.type==='calc'){
+    const keys=['C','⌫','/','*','7','8','9','-','4','5','6','+','1','2','3','=','0','.'];
+    return `<div class="app-body"><div class="calc"><div class="calc-out">${calcExpr||'0'}</div><div class="calc-keys">${keys.map(x=>`<button class="${'/+-*'.includes(x)?'op':x==='='?'eq':''}" data-key="${x}">${x}</button>`).join('')}</div></div></div>`;
+  }
+  if(a.type==='notes'){
+    const saved=localStorage.getItem('arhud_notes')||'';
+    return `<div class="app-body"><div class="notes"><textarea placeholder="Type notes here...">${saved.replace(/</g,'&lt;')}</textarea><div class="notes-bar"><button data-note="clear">Clear</button><button data-note="copy">Copy</button></div></div></div>`;
+  }
+  if(a.type==='html'){
+    return `<div class="app-body"><iframe sandbox="allow-scripts allow-forms allow-modals allow-same-origin" allow="autoplay; fullscreen" style="height:100%"></iframe></div>`;
+  }
+  const src=a.src&&(k?a.src+(a.src.includes('?')?'&':'?')+'mute=1':a.src);
+  return `<iframe src="${src}" allow="autoplay; encrypted-media; fullscreen; clipboard-read; clipboard-write" allowfullscreen></iframe>`;
+}
+
+function mk(w,k){
+  const a=getApps()[w.id],el=document.createElement('div');el.className='win';el.dataset.win=w.id;
+  el.style.cssText=`width:${a.w}px;height:${a.h+42}px;margin:${-(a.h+42)/2}px 0 0 ${-a.w/2}px`;
+  el.innerHTML=`<div class="bar" data-bar="${w.id}"><span>${a.icon||''} ${a.t}</span>`
+    +`<b data-act="zin" data-id="${w.id}" title="Z-Axis Zoom In (Closer)">🔍+</b>`
+    +`<b class="ztag" data-act="zreset" data-id="${w.id}" title="Reset Z Depth">${(w.z||1).toFixed(1)}m</b>`
+    +`<b data-act="zout" data-id="${w.id}" title="Z-Axis Zoom Out (Farther)">🔍−</b>`
+    +`<b data-act="lock" data-id="${w.id}" class="${w.lock?'on':''}">🔓</b>`
+    +`<b data-act="close" data-id="${w.id}">×</b>`
+    +'</div>'+buildAppBody(w,a,k);
+  EY[k].w.appendChild(el);
+
+  if(a.type==='html'){
+    const fr=el.querySelector('iframe');
+    if(fr) fr.srcdoc=a.html;
+  }
+  if(a.type==='yt'){
+    const fr=el.querySelector('iframe');
+    if(fr) fr.onload=()=>{
+      try{fr.contentWindow.postMessage(JSON.stringify({event:'listening',id:1}),'*')}catch(e){}
+    };
+  }
+  if(!k){
+    // Title bar pointer drag
+    const bar=el.querySelector('.bar');
+    bar.onpointerdown=e=>{
+      if(e.target.closest('[data-act]')||w.lock)return;
+      bar.setPointerCapture(e.pointerId);
+      document.body.classList.add('dragging');
+      el.classList.add('grabbed');
+      front(w);grab(w,e.clientX,e.clientY);
+      bar.onpointermove=m=>moveWin(w,m.clientX,m.clientY);
+      bar.onpointerup=()=>{bar.onpointermove=null;document.body.classList.remove('dragging');el.classList.remove('grabbed');save()};
+    };
+    // Two-finger touch pinch on window for Z-Axis Zoom In/Out
+    let tPinch=null;
+    el.addEventListener('touchstart',e=>{
+      if(e.touches.length===2){
+        const d=Math.hypot(e.touches[0].clientX-e.touches[1].clientX,e.touches[0].clientY-e.touches[1].clientY);
+        tPinch={d,z:w.z||1};
+      }
+    },{passive:true});
+    el.addEventListener('touchmove',e=>{
+      if(e.touches.length===2&&tPinch){
+        const d=Math.hypot(e.touches[0].clientX-e.touches[1].clientX,e.touches[0].clientY-e.touches[1].clientY);
+        setWinZ(w,tPinch.z*(tPinch.d/Math.max(20,d)));
+      }
+    },{passive:true});
+    el.addEventListener('touchend',()=>{tPinch=null},{passive:true});
+
+    const ta=el.querySelector('textarea');
+    if(ta) ta.oninput=()=>localStorage.setItem('arhud_notes',ta.value);
+    const curl=el.querySelector('.chrome-url');
+    if(curl){
+      curl.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();chromeNav(w,curl.value)}};
+      curl.onfocus=()=>curl.select();
+    }
+    const ytinp=el.querySelector('.yt-inp');
+    if(ytinp) ytinp.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();handleYtBtn(el.querySelector('[data-yt="load"]'))}};
+    const seek=el.querySelector('.yt-seek');
+    if(seek) seek.oninput=()=>{
+      const dur=w.durT||300,target=(seek.value/100)*dur;
+      w.curT=target;ytCmd(w,'seekTo',[target,true]);ytCmd(w,'playVideo');
+    };
+  }
+  return el;
+}
+
+function launchAndroidApp(pkg){
+  const clean=pkg.trim();
+  if(clean.includes('://'))location.href=clean;
+  else location.href=`intent://#Intent;package=${clean};end`;
+  chip('Opening phone app...');
+}
+
+function openWin(id){
+  const a=getApps()[id];if(!a)return;
+  if(a.type==='android'){launchAndroidApp(a.pkg);return}
+  if(WIN[id]){front(WIN[id]);return}
+  const sv=load()[id],n=Object.keys(WIN).length,ORD=[0,.6,-.6,1.2,-1.2];
+  const w=WIN[id]={id,yaw:sv?sv.yaw:ORD[n%5],pitch:sv?sv.pitch:(n>4?.32:0),z:sv&&sv.z?sv.z:1.0,s:sv?sv.s:1,lock:false,boost:++boostZ,els:[]};
+  if(a.type==='chrome'){w.hist=[CHROME_HOME];w.hIdx=0}
+  if(a.type==='yt'){w.ytId=DEFAULT_YT_ID;w.curT=0;w.durT=634;w.playing=false}
+  w.els[0]=mk(w,0);if(vr())w.els[1]=mk(w,1);front(w);tick();save();
+}
+function closeWin(id){const w=WIN[id];if(w)w.els.forEach(el=>el&&el.remove());delete WIN[id];save()}
+
+function render(){
+  const V=vr(),k=V?.75:1;
+  for(const w of Object.values(WIN)){
+    const o=mat(w,V?14:0,k);w.vis=o.vis;
+    const zOrder=Math.round((3.0-(w.z||1))*100)+(w.boost||0);
+    if(w.els[0]){w.els[0].style.transform=o.m;w.els[0].style.visibility=o.vis?'visible':'hidden';w.els[0].style.zIndex=zOrder}
+    if(V&&w.els[1]){const q=mat(w,-14,k);w.els[1].style.transform=q.m;w.els[1].style.visibility=q.vis?'visible':'hidden';w.els[1].style.zIndex=zOrder}
+  }
+  requestAnimationFrame(render);
+}
+
+function showMenu(x,y){const E=EW();$$('.menu').forEach(m=>{m.style.left=clamp(x,145,E-145)+'px';m.style.top=clamp(y,145,innerHeight-145)+'px';m.style.display='block'});menuOn=true}
+function hideMenu(){$$('.menu').forEach(m=>m.style.display='none');menuOn=false;cool=performance.now()+1500}
+function setDraw(v){drawing=v;$$('.pal').forEach(p=>p.style.display=v?'flex':'none');last=null}
+function ripple(x,y){EY.forEach(q=>{const r=document.createElement('div');r.className='rip';r.style.left=x+'px';r.style.top=y+'px';q.e.querySelector('.hud').appendChild(r);setTimeout(()=>r.remove(),450)})}
+
+function toggleVR(){document.body.classList.toggle('vr');const V=vr();
+ Object.values(WIN).forEach(w=>{if(V&&!w.els[1])w.els[1]=mk(w,1);if(!V&&w.els[1]){w.els[1].remove();w.els[1]=null}});
+ EY[1].v.srcObject=V?stream:null;if(V&&stream)EY[1].v.play().catch(()=>{});
+ size();calib();hideMenu();try{V?screen.orientation.lock('landscape'):screen.orientation.unlock()}catch(e){}}
+
+function handleCalc(k){
+  if(k==='C') calcExpr='';
+  else if(k==='⌫') calcExpr=calcExpr.slice(0,-1);
+  else if(k==='='){
+    try{const res=Function('"use strict";return ('+calcExpr.replace(/[^0-9+\-*/.]/g,'')+')')();calcExpr=String(Number.isFinite(res)?+res.toFixed(6):'Err')}
+    catch(e){calcExpr='Err'}
+  }else{
+    if(calcExpr==='Err')calcExpr='';
+    calcExpr+=k;
+  }
+  $$('.calc-out').forEach(o=>o.textContent=calcExpr||'0');
+}
+
+function handleYtBtn(btn){
+  const winEl=btn.closest('.win'),w=winEl&&WIN[winEl.dataset.win];if(!w)return;
+  const cmd=btn.dataset.yt;
+  if(cmd==='toggle'){
+    w.playing=!w.playing;
+    ytCmd(w,w.playing?'playVideo':'pauseVideo');
+    chip(w.playing?'YouTube: Playing':'YouTube: Paused');
+  }else if(cmd==='back10'){
+    w.curT=Math.max(0,(w.curT||0)-10);
+    ytCmd(w,'seekTo',[w.curT,true]);ytCmd(w,'playVideo');w.playing=true;
+    chip('⏪ Rewound 10s');
+  }else if(cmd==='fwd10'){
+    w.curT=(w.curT||0)+10;
+    ytCmd(w,'seekTo',[w.curT,true]);ytCmd(w,'playVideo');w.playing=true;
+    chip('⏩ Skipped +10s');
+  }else if(cmd==='load'){
+    const inp=winEl.querySelector('.yt-inp'),q=inp&&inp.value.trim();
+    const id=extractYtId(q);
+    if(id){
+      w.ytId=id;w.curT=0;w.playing=true;
+      w.els.forEach((el,idx)=>{
+        const f=el&&el.querySelector('iframe');
+        if(f)f.src=`https://www.youtube.com/embed/${id}?enablejsapi=1&playsinline=1&autoplay=1&rel=0${idx?'&mute=1':''}`;
+      });
+      chip('Loaded YouTube Video!');
+    }else if(q){
+      openWin('chrome');
+      chromeNav(WIN.chrome,'https://m.youtube.com/results?search_query='+encodeURIComponent(q),true);
+    }
+  }
+}
+
+function handleChromeBtn(btn){
+  const winEl=btn.closest('.win'),w=winEl&&WIN[winEl.dataset.win];if(!w)return;
+  const cmd=btn.dataset.ch,inp=winEl.querySelector('.chrome-url');
+  const curUrl=(inp&&inp.value.trim())||(w.hist&&w.hist[w.hIdx])||CHROME_HOME;
+  if(cmd==='go') chromeNav(w,curUrl,true);
+  else if(cmd==='reload') chromeNav(w,w.hist[w.hIdx]||curUrl,false);
+  else if(cmd==='back'){if(w.hIdx>0){w.hIdx--;chromeNav(w,w.hist[w.hIdx],false)}}
+  else if(cmd==='fwd'){if(w.hIdx<w.hist.length-1){w.hIdx++;chromeNav(w,w.hist[w.hIdx],false)}}
+  else if(cmd==='scrup'||cmd==='scrdn'){
+    const dy=cmd==='scrup'?-220:220;
+    const wrap=winEl.querySelector('.chrome-scroll-wrap'),fr=winEl.querySelector('iframe');
+    if(wrap)wrap.scrollBy({top:dy,behavior:'smooth'});
+    try{if(fr&&fr.contentWindow)fr.contentWindow.scrollBy({top:dy,behavior:'smooth'})}catch(e){}
+    chip(cmd==='scrup'?'Scrolled Up ▲':'Scrolled Down ▼');
+  }
+  else if(cmd==='ext') openInRealChrome(normalizeUrl(curUrl));
+  else if(cmd==='pin'){
+    const url=normalizeUrl(curUrl);let host='Web App';
+    try{host=new URL(url).hostname.replace(/^www\./,'')}catch(e){}
+    const id='c_'+Date.now();
+    CUSTOM_APPS[id]={t:host,icon:'🔖',col:'#4285f4',w:440,h:320,type:'url',src:url};
+    saveCustomApps();rebuildLaunchers();chip('Saved '+host+' to AR Dock!');
+  }
+}
+
+function act(t){
+  const a=t.dataset.act,id=t.dataset.id;
+  if(a==='open'){openWin(id);hideMenu()}
+  else if(a==='addapp'){openAddModal();hideMenu()}
+  else if(a==='close')closeWin(id);
+  else if(a==='lock'){const w=WIN[id];if(w){w.lock=!w.lock;w.els.forEach(el=>{const b=el&&el.querySelector('[data-act="lock"]');if(b){b.classList.toggle('on',w.lock);b.textContent=w.lock?'🔒':'🔓'}})}}
+  else if(a==='zin'){const w=WIN[id];if(w)setWinZ(w,(w.z||1)-0.16)}
+  else if(a==='zout'){const w=WIN[id];if(w)setWinZ(w,(w.z||1)+0.16)}
+  else if(a==='zreset'){const w=WIN[id];if(w)setWinZ(w,1.0)}
+  else if(a==='menu')menuOn?hideMenu():showMenu(EW()/2,innerHeight/2);
+  else if(a==='hide')hideMenu();
+  else if(a==='home'){recenter();hideMenu()}
+  else if(a==='vr')toggleVR();
+  else if(a==='draw'){setDraw(!drawing);hideMenu()}
+  else if(a==='color')col=t.dataset.c;
+  else if(a==='clear')EY.forEach(y=>y.ink.clearRect(0,0,y.ink.canvas.width,y.ink.canvas.height));
+  else if(a==='help'){$$('.help').forEach(h=>h.style.display='block');hideMenu()}
+  else if(a==='hidehelp')$$('.help').forEach(h=>h.style.display='none');
+  else if(a==='closeall'){Object.keys(WIN).forEach(closeWin);hideMenu()}
+}
+
+document.addEventListener('click',e=>{
+  const t=e.target.closest('[data-act]');if(t){clickSound(780);act(t);return}
+  const yt=e.target.closest('[data-yt]');if(yt){clickSound(680);handleYtBtn(yt);return}
+  const ch=e.target.closest('[data-ch]');if(ch){clickSound(700);handleChromeBtn(ch);return}
+  const bm=e.target.closest('[data-bm]');if(bm){
+    clickSound(720);const winEl=bm.closest('.win'),w=winEl&&WIN[winEl.dataset.win];if(w)chromeNav(w,bm.dataset.bm,true);return;
+  }
+  const ck=e.target.closest('[data-key]');if(ck){clickSound(840);handleCalc(ck.dataset.key);return}
+  const nt=e.target.closest('[data-note]');
+  if(nt){
+    clickSound(700);const ta=nt.closest('.notes').querySelector('textarea');
+    if(nt.dataset.note==='clear'){ta.value='';localStorage.removeItem('arhud_notes')}
+    else if(nt.dataset.note==='copy'){
+      ta.select();
+      try{document.execCommand('copy');chip('Copied!')}catch(e){navigator.clipboard&&navigator.clipboard.writeText(ta.value)}
+    }
+  }
+});
+
+// ---- Add App Modal ----
+function renderCustomList(){
+  const box=$('#customList'),keys=Object.keys(CUSTOM_APPS);
+  if(!keys.length){box.innerHTML='<small style="opacity:.6">No custom apps added yet.</small>';return}
+  box.innerHTML='<div style="font-size:12px;opacity:.75;margin-bottom:6px">Added Apps:</div>'+keys.map(k=>{
+    const a=CUSTOM_APPS[k];
+    return `<div class="custom-item"><span>${a.icon} ${a.t} <small style="opacity:.6">(${a.type.toUpperCase()})</small></span><button data-del="${k}">Delete</button></div>`;
+  }).join('');
+}
+function openAddModal(){renderCustomList();$('#addModal').style.display='grid'}
+$('#closeAdd').onclick=()=>$('#addModal').style.display='none';
+$('#addModal').addEventListener('click',e=>{
+  const tb=e.target.closest('[data-tab]');
+  if(tb){$$('.tabs button').forEach(b=>b.classList.remove('active'));tb.classList.add('active');['url','html','android'].forEach(x=>$('#tab-'+x).style.display=x===tb.dataset.tab?'block':'none')}
+  const pre=e.target.closest('[data-pre]');
+  if(pre){const[n,ic,u]=pre.dataset.pre.split('|');$('#uName').value=n;$('#uIcon').value=ic;$('#uSrc').value=u}
+  const pkg=e.target.closest('[data-pkg]');
+  if(pkg){const[n,ic,p]=pkg.dataset.pkg.split('|');$('#aName').value=n;$('#aIcon').value=ic;$('#aPkg').value=p}
+  const del=e.target.closest('[data-del]');
+  if(del){const id=del.dataset.del;closeWin(id);delete CUSTOM_APPS[id];saveCustomApps();rebuildLaunchers();renderCustomList()}
+});
+$('#saveUrl').onclick=()=>{
+  const t=$('#uName').value.trim()||'Web App',icon=$('#uIcon').value.trim()||'🌐';
+  let src=$('#uSrc').value.trim();if(!src){chip('Please enter a URL');return}
+  if(!/^https?:\/\//i.test(src))src='https://'+src;
+  const id='c_'+Date.now();
+  CUSTOM_APPS[id]={t,icon,col:'#0ea5e9',w:420,h:320,type:'url',src};
+  saveCustomApps();rebuildLaunchers();$('#addModal').style.display='none';openWin(id);
+};
+$('#saveHtml').onclick=()=>{
+  const f=$('#hFile').files[0];if(!f){chip('Please select an .html file first');return}
+  const t=$('#hName').value.trim()||f.name.replace(/\.html?$/i,''),icon=$('#hIcon').value.trim()||'⚡';
+  const r=new FileReader();
+  r.onload=()=>{
+    const id='c_'+Date.now();
+    CUSTOM_APPS[id]={t,icon,col:'#8b5cf6',w:420,h:340,type:'html',html:r.result};
+    saveCustomApps();rebuildLaunchers();$('#addModal').style.display='none';openWin(id);
+  };
+  r.readAsText(f);
+};
+$('#saveAndroid').onclick=()=>{
+  const t=$('#aName').value.trim()||'Phone App',icon=$('#aIcon').value.trim()||'📱',pkg=$('#aPkg').value.trim();
+  if(!pkg){chip('Enter Android package name or URI');return}
+  const id='c_'+Date.now();
+  CUSTOM_APPS[id]={t,icon,col:'#10b981',type:'android',pkg};
+  saveCustomApps();rebuildLaunchers();$('#addModal').style.display='none';launchAndroidApp(pkg);
+};
+
+// ---- Hand Tracking, Smart Click System & Pinch-to-Move ----
+const CONN=[[0,1],[1,2],[2,3],[3,4],[0,5],[5,6],[6,7],[7,8],[5,9],[9,10],[10,11],[11,12],[9,13],[13,14],[14,15],[15,16],[13,17],[17,18],[18,19],[19,20],[0,17]];
+function S(p){const v=EY[0].v,vw=v.videoWidth||1280,vh=v.videoHeight||720,E=EW(),H=innerHeight,k=Math.max(E/vw,H/vh);return[p.x*vw*k-(vw*k-E)/2,p.y*vh*k-(vh*k-H)/2]}
+
+const CLICK_SEL='[data-act],[data-yt],[data-ch],[data-bm],[data-key],[data-note],.dock i,.menu i,.pal i,button,input,textarea';
+const under=(x,y)=>{const el=document.elementFromPoint(x,y);return el&&el.closest(CLICK_SEL)};
+const barAt=(x,y)=>{const el=document.elementFromPoint(x,y),b=el&&el.closest('.bar');if(!b)return null;const w=WIN[b.dataset.bar];return(w&&!w.lock)?w:null};
+const winAt=(x,y)=>Object.values(WIN).filter(w=>{if(!w.vis||!w.els[0])return false;const b=w.els[0].getBoundingClientRect();return x>b.left&&x<b.right&&y>b.top&&y<b.bottom}).sort((a,b)=>(b.els[0].style.zIndex||0)-(a.els[0].style.zIndex||0))[0];
+
+function clickAt(x,y){
+  clickSound(760);
+  const el=document.elementFromPoint(x,y);if(!el)return false;
+  const actEl=el.closest('[data-act]');if(actEl){act(actEl);return true}
+  const ytEl=el.closest('[data-yt]');if(ytEl){handleYtBtn(ytEl);return true}
+  const chEl=el.closest('[data-ch]');if(chEl){handleChromeBtn(chEl);return true}
+  const bmEl=el.closest('[data-bm]');if(bmEl){const w=WIN[bmEl.closest('.win').dataset.win];if(w)chromeNav(w,bmEl.dataset.bm,true);return true}
+  const btn=el.closest('button,[data-key],[data-note],input,textarea');
+  if(btn){btn.focus();btn.click();return true}
+  if(el.tagName==='IFRAME'){
+    try{
+      const doc=el.contentDocument;
+      if(doc){
+        const r=el.getBoundingClientRect();
+        const ix=(x-r.left)*(el.offsetWidth/r.width),iy=(y-r.top)*(el.offsetHeight/r.height);
+        const target=doc.elementFromPoint(ix,iy);
+        if(target){
+          ['pointerdown','mousedown','mouseup','click'].forEach(ev=>target.dispatchEvent(new MouseEvent(ev,{bubbles:true,cancelable:true,clientX:ix,clientY:iy})));
+          if(typeof target.click==='function')target.click();
+          return true;
+        }
+      }
+    }catch(e){
+      chip('Use window controls or tap screen directly inside web frame');
+    }
+  }
+  return false;
+}
+
+function draw(h){const cs=vr()?[EY[0].ink,EY[1].ink]:[EY[0].ink];cs.forEach(c=>{c.strokeStyle=col;c.lineWidth=Math.max(3,h.sz*60);c.lineCap='round';if(last){c.beginPath();c.moveTo(last[0],last[1]);c.lineTo(h.x,h.y);c.stroke()}});last=[h.x,h.y]}
+const chip=t=>{if(chip.t!==t){chip.t=t;$$('.chip').forEach(c=>c.textContent=t)}};
+
+function onResults(r){
+  const now=performance.now(),L=r.multiHandLandmarks||[],V=vr(),fxs=V?[EY[0].fx,EY[1].fx]:[EY[0].fx];
+  fxs.forEach(c=>c.clearRect(0,0,c.canvas.width,c.canvas.height));
+  const hs=L.map((l,i)=>{
+    const pts=l.map(S),sz=D(l[0],l[9]),ratio=D(l[4],l[8])/sz;pin[i]=pin[i]?ratio<.62:ratio<.42;
+    const palm=[[8,6],[12,10],[16,14],[20,18]].every(([t,p])=>D(l[t],l[0])>D(l[p],l[0])*1.1)&&D(l[4],l[17])>D(l[3],l[17]);
+    fxs.forEach(c=>{c.strokeStyle='#fffc';c.lineWidth=2;c.beginPath();for(const[a,b]of CONN){c.moveTo(pts[a][0],pts[a][1]);c.lineTo(pts[b][0],pts[b][1])}c.stroke();
+      c.fillStyle='#22d3ee';for(const p of pts){c.beginPath();c.arc(p[0],p[1],3,0,7);c.fill()}});
+    const[tx,ty]=pts[8],[ax,ay]=pts[4];
+    return{i,pin:pin[i],x:pin[i]?(tx+ax)/2:tx,y:pin[i]?(ty+ay)/2:ty,palm,sz,c:pts[9]};
+  });
+  for(let i=L.length;i<2;i++){pin[i]=false;palmP[i]=null}
+
+  if(!drag&&!sc){
+    chip((hs.length?(hs.some(h=>h.pin)?'🤏 Pinch (Hold & Move = Drag)':hs.some(h=>h.palm)?'✋ Open Palm':'👆 Point (Hold 0.65s = Click)'):'Show hand to camera')+(hasO?' · 3D':''));
+  }
+
+  // Open palm hold -> Radial Menu
+  hs.forEach(h=>{if(h.palm&&!menuOn&&now>cool){const p=palmP[h.i];
+    if(p&&Math.hypot(h.c[0]-p[0],h.c[1]-p[1])<30){if(now-palmT[h.i]>800)showMenu(h.c[0],h.c[1])}else{palmP[h.i]=h.c;palmT[h.i]=now}}else palmP[h.i]=null});
+
+  const Pn=hs.filter(h=>h.pin);
+  // 2-Hand Pinch = Real 3D Z-Axis Zoom In / Out
+  if(Pn.length>=2){
+    drag=null;pendingPinch=null;last=null;document.body.classList.remove('dragging');
+    const d=Math.hypot(Pn[0].x-Pn[1].x,Pn[0].y-Pn[1].y);
+    if(!sc){const w=winAt(Pn[0].x,Pn[0].y)||winAt(Pn[1].x,Pn[1].y);sc=w?{w,d,z:w.z||1}:{}}
+    else if(sc.w){
+      setWinZ(sc.w,sc.z*(sc.d/Math.max(25,d)));
+    }
+  }else{
+    if(sc&&sc.w)save();sc=null;
+    if(Pn.length===1){
+      const h=Pn[0];
+      if(!prevPin){
+        const wb=barAt(h.x,h.y);
+        if(wb){
+          document.body.classList.add('dragging');wb.els[0].classList.add('grabbed');
+          front(wb);grab(wb,h.x,h.y);drag=wb;pendingPinch=null;
+        }else if(!drawing){
+          const w=winAt(h.x,h.y);
+          pendingPinch={x:h.x,y:h.y,w};
+        }
+      }else{
+        if(pendingPinch&&!drag){
+          const dist=Math.hypot(h.x-pendingPinch.x,h.y-pendingPinch.y);
+          if(dist>18&&pendingPinch.w&&!pendingPinch.w.lock){
+            drag=pendingPinch.w;pendingPinch=null;
+            document.body.classList.add('dragging');drag.els[0].classList.add('grabbed');
+            front(drag);grab(drag,h.x,h.y);
+            chip('✋ Moving Window in 3D...');
+          }
+        }
+        if(drag)moveWin(drag,h.x,h.y);
+      }
+      if(drawing&&!under(h.x,h.y))draw(h);
+    }else{
+      if(pendingPinch&&!drag){
+        ripple(pendingPinch.x,pendingPinch.y);
+        clickAt(pendingPinch.x,pendingPinch.y);
+      }
+      if(drag){drag.els[0].classList.remove('grabbed');save();document.body.classList.remove('dragging')}
+      drag=null;pendingPinch=null;last=null;
+    }
+  }
+  prevPin=Pn.length;
+
+  // Smart Magnetic Hover + 0.65s Dwell Click Ring
+  const pt=hs.find(h=>!h.pin&&!h.palm);
+  let dwellProg=0;
+  if(hoverEl){hoverEl.classList.remove('ar-hover');hoverEl=null}
+  if(pt){
+    const t=under(pt.x,pt.y);
+    if(t){hoverEl=t;t.classList.add('ar-hover')}
+    if(t&&t===dw.el){
+      dwellProg=Math.min(1,(now-dw.t)/650);
+      if(!dw.f&&dwellProg>=1){dw.f=1;ripple(pt.x,pt.y);clickAt(pt.x,pt.y)}
+    }else dw={el:t,t:now,f:0};
+  }else dw={};
+
+  EY.forEach(y=>y.cur.forEach((c,i)=>{
+    const h=hs[i];if(!h){c.style.display='none';return}
+    c.style.display='block';c.style.left=h.x+'px';c.style.top=h.y+'px';
+    c.classList.toggle('pin',h.pin);
+    c.classList.toggle('hover',!!(h===pt&&dw.el));
+    const fg=c.querySelector('circle.fg');
+    if(fg)fg.style.strokeDashoffset=h===pt&&dw.el&&!dw.f?(100-dwellProg*100):100;
+  }));
+}
+
+async function loop(){if(EY[0].v.readyState>=2&&!busy){busy=true;try{await hands.send({image:EY[0].v})}catch(e){}busy=false}requestAnimationFrame(loop)}
+
+async function askCamera(){
+  try{const C=window.Capacitor&&window.Capacitor.Plugins&&window.Capacitor.Plugins.Camera;if(C&&C.requestPermissions)await C.requestPermissions({permissions:['camera']})}catch(e){}
+  try{const P=window.cordova&&window.cordova.plugins&&window.cordova.plugins.permissions;if(P)await new Promise(r=>P.requestPermissions([P.CAMERA,P.RECORD_AUDIO],r,r))}catch(e){}
+}
+async function askMic(){try{const m=await navigator.mediaDevices.getUserMedia({audio:true});m.getTracks().forEach(t=>t.stop());return true}catch(e){return false}}
+$('#go').onclick=()=>{$('#perm').style.display='grid'};
+$('#deny').onclick=()=>{$('#perm').style.display='none';$('#st').textContent='Permission not granted. Tap Start AR or Preview Mode.'};
+$('#allow').onclick=()=>{$('#perm').style.display='none';start(false)};
+$('#demoGo').onclick=()=>start(true);
+
+async function start(isDemo){
+  const st=$('#st');demoMode=isDemo;
+  try{
+    if(isDemo){
+      document.body.classList.add('demo');
+      updateDemoRot();home=0;size();calib();
+      $('#intro').remove();
+      const apps=getApps(),saved=Object.keys(load()).filter(k=>apps[k]);(saved.length?saved:['yt','chrome']).forEach(openWin);
+      $$('.help').forEach(h=>h.style.display='block');
+      chip('Preview Mode · Drag background to look around · Use 🔍+/🔍− for Z-Axis');
+      render();return;
+    }
+    st.textContent='Starting camera…';
+    if(typeof Hands==='undefined')throw new Error('Hand-tracking library did not load. Check internet or tap Preview Mode.');
+    await askCamera();
+    const md=navigator.mediaDevices;
+    if(!md||!md.getUserMedia)throw new Error('Camera is blocked in this context. Tap Preview Mode or allow camera.');
+    try{stream=await md.getUserMedia({video:{facingMode:{ideal:'environment'},width:{ideal:1280},height:{ideal:720}},audio:false})}
+    catch(err){if(err.name==='NotAllowedError')throw err;stream=await md.getUserMedia({video:true,audio:false})}
+    EY[0].v.srcObject=stream;await EY[0].v.play();
+    if(!await askMic())st.textContent='Microphone not allowed (optional).';
+    try{if(window.DeviceOrientationEvent&&DeviceOrientationEvent.requestPermission)await DeviceOrientationEvent.requestPermission()}catch(e){}
+    try{await document.documentElement.requestFullscreen()}catch(e){}
+    size();calib();st.textContent='Loading hand tracking…';
+    hands=new Hands({locateFile:f=>`https://cdn.jsdelivr.net/npm/@mediapipe/hands@0.4.1675469240/${f}`});
+    hands.setOptions({maxNumHands:2,modelComplexity:0,minDetectionConfidence:.5,minTrackingConfidence:.5});
+    hands.onResults(onResults);await hands.initialize();
+    $('#intro').remove();
+    const apps=getApps(),saved=Object.keys(load()).filter(k=>apps[k]);(saved.length?saved:['yt','chrome']).forEach(openWin);
+    $$('.help').forEach(h=>h.style.display='block');loop();render();
+  }catch(e){
+    st.textContent=(e&&(e.name==='NotAllowedError'||e.name==='SecurityError'))?'Camera permission denied. Allow Camera in Android Settings > Apps > Permissions, or use Preview Mode.':'Error: '+(e.message||e);
+  }
+}
+</script></body></html>
