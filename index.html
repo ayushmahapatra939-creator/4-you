@@ -1,0 +1,227 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="theme-color" content="#000000"><title>AR Hand OS 3D</title>
+<style>
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;overflow:hidden;background:#000;font:14px system-ui,sans-serif;color:#fff;touch-action:none;user-select:none}
+.eye{position:absolute;top:0;left:0;width:100%;height:100%;overflow:hidden;background:#000}
+#e1{display:none}
+body.vr #e0{width:50%}
+body.vr #e1{display:block;left:50%;width:50%}
+.eye video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.eye canvas{position:absolute;inset:0;pointer-events:none}
+.world{position:absolute;left:50%;top:50%;width:0;height:0;perspective:600px}
+.win{position:absolute;left:0;top:0;transform-origin:50% 50%;background:#111;border-radius:14px;overflow:hidden;box-shadow:0 10px 40px #000a;border:1px solid #fff3;visibility:hidden}
+#e1 .win{pointer-events:none}
+.bar{height:30px;display:flex;align-items:center;gap:4px;padding:0 8px;background:#222e;font-size:12px;touch-action:none}
+.bar span{flex:1}
+.bar b{width:28px;height:24px;display:grid;place-items:center;background:#fff2;border-radius:6px;font-size:14px}
+.win iframe{width:100%;height:calc(100% - 30px);border:0;display:block}
+.clk{height:calc(100% - 30px);display:grid;place-items:center;font-size:40px;font-weight:600}
+.hud{position:absolute;inset:0;pointer-events:none}
+.hud>*{pointer-events:auto}
+.menu{position:absolute;width:0;height:0;display:none}
+.menu i{position:absolute;width:56px;height:56px;margin:-28px 0 0 -28px;border-radius:50%;display:grid;place-items:center;font-style:normal;font-size:22px;box-shadow:0 4px 14px #0008;border:2px solid #fff6}
+.pal{position:absolute;left:10px;top:50%;transform:translateY(-50%);display:none;flex-direction:column;gap:10px}
+.dock{position:absolute;left:50%;bottom:max(10px,env(safe-area-inset-bottom));transform:translateX(-50%);display:flex;gap:8px;background:#000a;padding:8px;border-radius:28px;backdrop-filter:blur(8px)}
+.pal i,.dock i{width:46px;height:46px;border-radius:50%;display:grid;place-items:center;font-style:normal;font-size:20px;background:#fff2;border:2px solid #fff4}
+body.vr .dock{display:none}
+.chip{position:absolute;left:10px;top:max(10px,env(safe-area-inset-top));background:#000b;border-radius:14px;padding:6px 10px;font-size:12px;pointer-events:none!important}
+.help{display:none;position:absolute;left:50%;bottom:84px;transform:translateX(-50%);width:min(320px,92%);line-height:1.5;border-radius:16px;background:#000c;padding:10px 16px;font-size:13px}
+.help h4{margin:0 0 4px}
+.cur{position:absolute;width:30px;height:30px;margin:-15px;border:3px solid #fff;border-radius:50%;pointer-events:none;display:none}
+.cur.pin{background:#22d3eeaa;border-color:#22d3ee}
+.rip{position:absolute;width:20px;height:20px;margin:-10px;border:3px solid #22d3ee;border-radius:50%;animation:rp .5s forwards;pointer-events:none!important}
+@keyframes rp{to{transform:scale(3.5);opacity:0}}
+#intro{position:fixed;inset:0;z-index:99999;background:#000;display:grid;place-items:center;text-align:center;padding:24px}
+#perm{position:fixed;inset:0;z-index:100000;background:#000a;display:none;place-items:center;padding:20px}
+#perm>div{background:#1c1c1e;border-radius:22px;padding:22px;max-width:340px;width:100%;box-shadow:0 20px 60px #000}
+#perm h3{margin:0 0 6px;font-size:18px}
+#perm .row{display:flex;gap:12px;align-items:center;margin:14px 0;text-align:left}
+#perm .row i{font-style:normal;font-size:26px}
+#perm .row small{display:block;opacity:.65;margin-top:2px}
+#perm .btns{display:flex;gap:10px;margin-top:18px}
+#perm button{flex:1;padding:12px;border:0;border-radius:14px;font-size:16px;font-weight:600}
+#go{font-size:18px;padding:14px 32px;border:0;border-radius:30px;background:#22d3ee;color:#000;font-weight:700}
+</style>
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands@0.4.1675469240/hands.js" crossorigin="anonymous"></script>
+</head><body>
+<div id="perm"><div><h3>Allow access?</h3><div style="opacity:.75">AR Hand OS needs these permissions:</div>
+<div class="row"><i>📷</i><div><b>Camera</b><small>To see the room and track your hands</small></div></div>
+<div class="row"><i>🎤</i><div><b>Microphone</b><small>For audio and voice features. Nothing is recorded or uploaded.</small></div></div>
+<div class="btns"><button id="deny" style="background:#333;color:#fff">Don't allow</button><button id="allow" style="background:#22d3ee;color:#000">Allow</button></div></div></div>
+<div id="intro"><div><h1>AR Hand OS 3D</h1>
+<p style="opacity:.7;max-width:320px">Back camera + hand tracking. Windows stay fixed in your room when you turn the phone. Camera and microphone access will be requested.</p>
+<button id="go">Start AR</button><p id="st" style="opacity:.8"></p></div></div>
+<script>
+const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)],WIN={},clamp=(v,a=.4,b=2.5)=>Math.max(a,Math.min(b,v)),D=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
+const APPS={
+ yt:{t:'YouTube',w:480,h:300,src:'https://www.youtube.com/embed/aqz-KE-bpKQ?enablejsapi=1&playsinline=1&rel=0'},
+ stocks:{t:'Markets',w:480,h:320,src:'https://s.tradingview.com/widgetembed/?symbol=NASDAQ%3ANVDA&interval=D&theme=dark&style=1&hidesidetoolbar=1'},
+ music:{t:'Spotify',w:340,h:152,src:'https://open.spotify.com/embed/playlist/37i9dQZF1DXcBWIGoYBM5M'},
+ clock:{t:'Clock',w:200,h:110}};
+const ITEMS=[['yt','▶','#ef4444','open'],['stocks','📈','#22c55e','open'],['music','♪','#1db954','open'],['clock','🕒','#3b82f6','open'],['draw','✎','#ec4899','draw'],['help','?','#f59e0b','help'],['all','✕','#6366f1','closeall']];
+const DOCK=[['yt','▶','open'],['stocks','📈','open'],['music','♪','open'],['clock','🕒','open'],['draw','✎','draw'],['home','⌖','home'],['vr','🥽','vr'],['menu','☰','menu']];
+// MATH-START
+const rad=Math.PI/180,wrap=a=>Math.atan2(Math.sin(a),Math.cos(a));
+const mul=(A,B)=>A.map(r=>[0,1,2].map(j=>r[0]*B[0][j]+r[1]*B[1][j]+r[2]*B[2][j]));
+const Rz=a=>{const c=Math.cos(a),s=Math.sin(a);return[[c,-s,0],[s,c,0],[0,0,1]]};
+const Rx=a=>{const c=Math.cos(a),s=Math.sin(a);return[[1,0,0],[0,c,-s],[0,s,c]]};
+const Ry=a=>{const c=Math.cos(a),s=Math.sin(a);return[[c,0,s],[0,1,0],[-s,0,c]]};
+let R=[[1,0,0],[0,0,-1],[0,1,0]],home=null,PER=600,DIST=960;
+const toCss=v=>{const d=[0,1,2].map(j=>R[0][j]*v[0]+R[1][j]*v[1]+R[2][j]*v[2]);return[d[0],-d[1],d[2]]};
+function mat(w,sh,k){const yw=(home||0)+w.yaw,cp=Math.cos(w.pitch),sp=Math.sin(w.pitch),sy=Math.sin(yw),cy=Math.cos(yw),s=w.s*k;
+ const r=toCss([cy*s,-sy*s,0]),d=toCss([sy*sp*s,cy*sp*s,-cp*s]),n=toCss([-sy*cp,-cy*cp,-sp]),p=toCss([sy*cp*DIST,cy*cp*DIST,sp*DIST]);
+ return{vis:p[2]<-.15*DIST,m:`matrix3d(${r},0,${d},0,${n},0,${p[0]+sh},${p[1]},${p[2]+PER},1)`}}
+function ray(x,y,cx,cy){const v=[x-cx,cy-y,-PER],e=[0,1,2].map(i=>R[i][0]*v[0]+R[i][1]*v[1]+R[i][2]*v[2]);
+ return{yaw:wrap(Math.atan2(e[0],e[1])-(home||0)),pitch:Math.atan2(e[2],Math.hypot(e[0],e[1]))}}
+// MATH-END
+const vr=()=>document.body.classList.contains('vr');
+let z=10,drawing=false,col='#22d3ee',menuOn=false,cool=0,hands,stream,busy=false,last=null,drag=null,sc=null,dw={},prevPin=0,hasO=false;
+const pin=[false,false],palmP=[null,null],palmT=[0,0];
+// ---- eyes (2nd eye only used in VR split-screen) ----
+const MENU=ITEMS.map(([id,g,c,a],i)=>{const t=(-90+i*360/ITEMS.length)*rad;return`<i data-act="${a}" data-id="${id}" style="left:${Math.cos(t)*105}px;top:${Math.sin(t)*105}px;background:${c}">${g}</i>`}).join('')+'<i data-act="hide" style="background:#333;width:40px;height:40px;margin:-20px 0 0 -20px">×</i>';
+const PAL=['#22d3ee','#4ade80','#facc15','#f472b6','#ffffff'].map(c=>`<i data-act="color" data-c="${c}" style="background:${c}"></i>`).join('')+'<i data-act="clear" style="background:#333">🗑</i><i data-act="draw" style="background:#16a34a">✓</i>';
+const HUD=`<div class="menu">${MENU}</div><div class="pal">${PAL}</div><div class="dock">${DOCK.map(([id,g,a])=>`<i data-act="${a}" data-id="${id}">${g}</i>`).join('')}</div><div class="chip">Tap Start AR</div><div class="help" data-act="hidehelp"><h4>Hand controls</h4>Point at a button and hold still = click<br>Pinch thumb + index = click<br>Pinch on a window and move = drag in 3D<br>Both hands pinch, pull apart = resize<br>Open palm, hold still = menu<br>⌖ recenter &nbsp; 🥽 VR split-screen</div>`;
+const EY=[0,1].map(k=>{const e=document.createElement('div');e.className='eye';e.id='e'+k;
+ e.innerHTML=`<video playsinline muted autoplay></video><div class="world"></div><canvas></canvas><canvas></canvas><div class="hud">${HUD}</div><div class="cur"></div><div class="cur"></div>`;
+ document.body.insertBefore(e,$('#perm'));const cv=[...e.querySelectorAll('canvas')];
+ return{e,v:e.querySelector('video'),w:e.querySelector('.world'),ink:cv[0].getContext('2d'),fx:cv[1].getContext('2d'),cv,cur:[...e.querySelectorAll('.cur')]}});
+const EW=()=>EY[0].e.clientWidth;
+const size=()=>EY.forEach(y=>y.cv.forEach(c=>{c.width=y.e.clientWidth;c.height=innerHeight}));
+function calib(){const v=EY[0].v,vw=v.videoWidth||1280,vh=v.videoHeight||720,k=Math.max(EW()/vw,innerHeight/vh);PER=Math.max(vw,vh)*k*.78;DIST=PER*1.6;EY.forEach(y=>y.w.style.perspective=PER+'px')}
+addEventListener('resize',()=>{size();calib()});
+// ---- gyro: windows are anchored in the room ----
+addEventListener('deviceorientation',e=>{if(e.alpha==null||e.beta==null)return;
+ const ang=((screen.orientation&&screen.orientation.angle)||window.orientation||0)*rad;
+ R=mul(mul(mul(Rz(e.alpha*rad),Rx(e.beta*rad)),Ry(e.gamma*rad)),Rz(-ang));hasO=true;if(home===null)recenter()});
+function recenter(){let f=[-R[0][2],-R[1][2],-R[2][2]];if(Math.abs(f[2])>.85)f=[R[0][1],R[1][1],R[2][1]];home=Math.atan2(f[0],f[1])}
+const save=()=>{try{localStorage.setItem('arhud3',JSON.stringify(Object.fromEntries(Object.values(WIN).map(w=>[w.id,{yaw:w.yaw,pitch:w.pitch,s:w.s}]))))}catch(e){}};
+const load=()=>{try{return JSON.parse(localStorage.getItem('arhud3'))||{}}catch(e){return{}}};
+const front=w=>w.els.forEach(el=>{if(el)el.style.zIndex=++z});
+const tick=()=>$$('.clk').forEach(c=>c.textContent=new Date().toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'}));
+setInterval(tick,1000);
+function ctr(){return[EW()/2,innerHeight/2]}
+function grab(w,x,y){const a=ray(x,y,...ctr());w.gy=wrap(w.yaw-a.yaw);w.gp=w.pitch-a.pitch}
+function moveWin(w,x,y){const a=ray(x,y,...ctr());w.yaw=wrap(a.yaw+w.gy);w.pitch=Math.max(-1.2,Math.min(1.2,a.pitch+w.gp))}
+function mk(w,k){const a=APPS[w.id],el=document.createElement('div');el.className='win';
+ el.style.cssText=`width:${a.w}px;height:${a.h+30}px;margin:${-(a.h+30)/2}px 0 0 ${-a.w/2}px`;
+ const src=a.src&&(k?a.src+(a.src.includes('?')?'&':'?')+'mute=1':a.src);
+ el.innerHTML=`<div class="bar"><span>${a.t}</span>`+(w.id==='yt'?'<b data-act="ytp">⏯</b>':'')+[['zout','−'],['zin','+'],['close','×']].map(([x,g])=>`<b data-act="${x}" data-id="${w.id}">${g}</b>`).join('')+'</div>'+(src?`<iframe src="${src}" allow="autoplay; encrypted-media; fullscreen" allowfullscreen></iframe>`:'<div class="clk"></div>');
+ EY[k].w.appendChild(el);
+ if(!k){const bar=el.querySelector('.bar');bar.onpointerdown=e=>{if(e.target.dataset.act)return;bar.setPointerCapture(e.pointerId);front(w);grab(w,e.clientX,e.clientY);
+  bar.onpointermove=m=>moveWin(w,m.clientX,m.clientY);bar.onpointerup=()=>{bar.onpointermove=null;save()}}}
+ return el}
+function openWin(id){
+ if(WIN[id]){front(WIN[id]);return}
+ const sv=load()[id],n=Object.keys(WIN).length,ORD=[0,.6,-.6,1.2,-1.2];
+ const w=WIN[id]={id,yaw:sv?sv.yaw:ORD[n%5],pitch:sv?sv.pitch:(n>4?.35:0),s:sv?sv.s:1,els:[]};
+ w.els[0]=mk(w,0);if(vr())w.els[1]=mk(w,1);front(w);tick();save()}
+function closeWin(id){const w=WIN[id];if(w)w.els.forEach(el=>el&&el.remove());delete WIN[id];save()}
+function render(){const V=vr(),k=V?.75:1;
+ for(const w of Object.values(WIN)){const o=mat(w,V?14:0,k);w.vis=o.vis;
+  if(w.els[0]){w.els[0].style.transform=o.m;w.els[0].style.visibility=o.vis?'visible':'hidden'}
+  if(V&&w.els[1]){const q=mat(w,-14,k);w.els[1].style.transform=q.m;w.els[1].style.visibility=q.vis?'visible':'hidden'}}
+ requestAnimationFrame(render)}
+// ---- menu / actions ----
+function showMenu(x,y){const E=EW();$$('.menu').forEach(m=>{m.style.left=clamp(x,140,E-140)+'px';m.style.top=clamp(y,140,innerHeight-140)+'px';m.style.display='block'});menuOn=true}
+function hideMenu(){$$('.menu').forEach(m=>m.style.display='none');menuOn=false;cool=performance.now()+1500}
+function setDraw(v){drawing=v;$$('.pal').forEach(p=>p.style.display=v?'flex':'none');last=null}
+function ripple(x,y){EY.forEach(q=>{const r=document.createElement('div');r.className='rip';r.style.left=x+'px';r.style.top=y+'px';q.e.querySelector('.hud').appendChild(r);setTimeout(()=>r.remove(),500)})}
+function toggleVR(){document.body.classList.toggle('vr');const V=vr();
+ Object.values(WIN).forEach(w=>{if(V&&!w.els[1])w.els[1]=mk(w,1);if(!V&&w.els[1]){w.els[1].remove();w.els[1]=null}});
+ EY[1].v.srcObject=V?stream:null;if(V)EY[1].v.play().catch(()=>{});
+ size();calib();hideMenu();try{V?screen.orientation.lock('landscape'):screen.orientation.unlock()}catch(e){}}
+function act(t){const a=t.dataset.act,id=t.dataset.id;
+ if(a==='open'){openWin(id);hideMenu()}
+ else if(a==='close')closeWin(id);
+ else if(a==='zin'||a==='zout'){const w=WIN[id];if(w){w.s=clamp(w.s*(a==='zin'?1.2:1/1.2));save()}}
+ else if(a==='ytp'){const w=WIN.yt;if(w){w.pl=!w.pl;w.els.forEach(el=>{const f=el&&el.querySelector('iframe');if(f)f.contentWindow.postMessage(JSON.stringify({event:'command',func:w.pl?'playVideo':'pauseVideo',args:''}),'*')})}}
+ else if(a==='menu')menuOn?hideMenu():showMenu(EW()/2,innerHeight/2);
+ else if(a==='hide')hideMenu();
+ else if(a==='home'){recenter();hideMenu()}
+ else if(a==='vr')toggleVR();
+ else if(a==='draw'){setDraw(!drawing);hideMenu()}
+ else if(a==='color')col=t.dataset.c;
+ else if(a==='clear')EY.forEach(y=>y.ink.clearRect(0,0,y.ink.canvas.width,y.ink.canvas.height));
+ else if(a==='help'){$$('.help').forEach(h=>h.style.display='block');hideMenu()}
+ else if(a==='hidehelp')$$('.help').forEach(h=>h.style.display='none');
+ else if(a==='closeall'){Object.keys(WIN).forEach(closeWin);hideMenu()}}
+document.addEventListener('click',e=>{const t=e.target.closest('[data-act]');if(t)act(t)});
+// ---- hands ----
+const CONN=[[0,1],[1,2],[2,3],[3,4],[0,5],[5,6],[6,7],[7,8],[5,9],[9,10],[10,11],[11,12],[9,13],[13,14],[14,15],[15,16],[13,17],[17,18],[18,19],[19,20],[0,17]];
+function S(p){const v=EY[0].v,vw=v.videoWidth,vh=v.videoHeight,E=EW(),H=innerHeight,k=Math.max(E/vw,H/vh);return[p.x*vw*k-(vw*k-E)/2,p.y*vh*k-(vh*k-H)/2]}
+const under=(x,y)=>{const el=document.elementFromPoint(x,y);return el&&el.closest('[data-act]')};
+const winAt=(x,y)=>Object.values(WIN).filter(w=>{if(!w.vis||!w.els[0])return false;const b=w.els[0].getBoundingClientRect();return x>b.left&&x<b.right&&y>b.top&&y<b.bottom}).sort((a,b)=>b.els[0].style.zIndex-a.els[0].style.zIndex)[0];
+function draw(h){const cs=vr()?[EY[0].ink,EY[1].ink]:[EY[0].ink];cs.forEach(c=>{c.strokeStyle=col;c.lineWidth=Math.max(3,h.sz*60);c.lineCap='round';if(last){c.beginPath();c.moveTo(last[0],last[1]);c.lineTo(h.x,h.y);c.stroke()}});last=[h.x,h.y]}
+const chip=t=>{if(chip.t!==t){chip.t=t;$$('.chip').forEach(c=>c.textContent=t)}};
+function onResults(r){
+ const now=performance.now(),L=r.multiHandLandmarks||[],V=vr(),fxs=V?[EY[0].fx,EY[1].fx]:[EY[0].fx];
+ fxs.forEach(c=>c.clearRect(0,0,c.canvas.width,c.canvas.height));
+ const hs=L.map((l,i)=>{
+  const pts=l.map(S),sz=D(l[0],l[9]),ratio=D(l[4],l[8])/sz;pin[i]=pin[i]?ratio<.6:ratio<.4;
+  const palm=[[8,6],[12,10],[16,14],[20,18]].every(([t,p])=>D(l[t],l[0])>D(l[p],l[0])*1.1)&&D(l[4],l[17])>D(l[3],l[17]);
+  fxs.forEach(c=>{c.strokeStyle='#fffc';c.lineWidth=2;c.beginPath();for(const[a,b]of CONN){c.moveTo(pts[a][0],pts[a][1]);c.lineTo(pts[b][0],pts[b][1])}c.stroke();
+   c.fillStyle='#22d3ee';for(const p of pts){c.beginPath();c.arc(p[0],p[1],3,0,7);c.fill()}});
+  const[tx,ty]=pts[8],[ax,ay]=pts[4];
+  return{i,pin:pin[i],x:pin[i]?(tx+ax)/2:tx,y:pin[i]?(ty+ay)/2:ty,palm,sz,c:pts[9]}});
+ for(let i=L.length;i<2;i++){pin[i]=false;palmP[i]=null}
+ chip((hs.length?(hs.some(h=>h.pin)?'🤏 Pinch':hs.some(h=>h.palm)?'✋ Palm':'👆 Point'):'No hand seen')+(hasO?' · 3D ok':' · no gyro'));
+ // open palm hold -> menu
+ hs.forEach(h=>{if(h.palm&&!menuOn&&now>cool){const p=palmP[h.i];
+  if(p&&Math.hypot(h.c[0]-p[0],h.c[1]-p[1])<30){if(now-palmT[h.i]>800)showMenu(h.c[0],h.c[1])}else{palmP[h.i]=h.c;palmT[h.i]=now}}else palmP[h.i]=null});
+ // pinch: click / drag in 3D / two-hand resize
+ const Pn=hs.filter(h=>h.pin);
+ if(Pn.length>=2){drag=null;last=null;
+  const d=Math.hypot(Pn[0].x-Pn[1].x,Pn[0].y-Pn[1].y);
+  if(!sc){const w=winAt(Pn[0].x,Pn[0].y)||winAt(Pn[1].x,Pn[1].y);sc=w?{w,d,s:w.s}:{}}
+  else if(sc.w)sc.w.s=clamp(sc.s*d/sc.d);
+ }else{
+  if(sc&&sc.w)save();sc=null;
+  if(Pn.length===1){const h=Pn[0];
+   if(!prevPin){const t=under(h.x,h.y);if(t){ripple(h.x,h.y);act(t)}else if(!drawing){const w=winAt(h.x,h.y);if(w){front(w);grab(w,h.x,h.y);drag=w}}}
+   else if(drag)moveWin(drag,h.x,h.y);
+   if(drawing&&!under(h.x,h.y))draw(h);
+  }else{if(drag)save();drag=null;last=null}
+ }
+ prevPin=Pn.length;
+ // dwell click with a pointing finger
+ const pt=hs.find(h=>!h.pin&&!h.palm);
+ if(pt){const t=under(pt.x,pt.y);if(t&&t===dw.el){if(!dw.f&&now-dw.t>700){dw.f=1;ripple(pt.x,pt.y);act(t)}}else dw={el:t,t:now,f:0}}else dw={};
+ EY.forEach(y=>y.cur.forEach((c,i)=>{const h=hs[i];if(!h){c.style.display='none';return}
+  c.style.display='block';c.style.left=h.x+'px';c.style.top=h.y+'px';c.classList.toggle('pin',h.pin);
+  c.style.transform=h===pt&&dw.el&&!dw.f?`scale(${1+Math.min(.9,(now-dw.t)/800)})`:'none'}));
+}
+async function loop(){if(EY[0].v.readyState>=2&&!busy){busy=true;try{await hands.send({image:EY[0].v})}catch(e){}busy=false}requestAnimationFrame(loop)}
+// ---- permissions + start ----
+async function askCamera(){
+ try{const C=window.Capacitor&&window.Capacitor.Plugins&&window.Capacitor.Plugins.Camera;if(C&&C.requestPermissions)await C.requestPermissions({permissions:['camera']})}catch(e){}
+ try{const P=window.cordova&&window.cordova.plugins&&window.cordova.plugins.permissions;if(P)await new Promise(r=>P.requestPermissions([P.CAMERA,P.RECORD_AUDIO],r,r))}catch(e){}
+}
+async function askMic(){try{const m=await navigator.mediaDevices.getUserMedia({audio:true});m.getTracks().forEach(t=>t.stop());return true}catch(e){return false}}
+$('#go').onclick=()=>{$('#perm').style.display='grid'};
+$('#deny').onclick=()=>{$('#perm').style.display='none';$('#st').textContent='Permission not granted. Tap Start AR to try again.'};
+$('#allow').onclick=()=>{$('#perm').style.display='none';start()};
+async function start(){const st=$('#st');
+ try{
+  st.textContent='Starting camera…';
+  if(typeof Hands==='undefined')throw new Error('Hand-tracking library did not load. Check internet.');
+  await askCamera();
+  const md=navigator.mediaDevices;
+  if(!md||!md.getUserMedia)throw new Error('Camera is blocked because the page is not in a secure context. Your app wrapper must allow camera access.');
+  try{stream=await md.getUserMedia({video:{facingMode:{ideal:'environment'},width:{ideal:1280},height:{ideal:720}},audio:false})}
+  catch(err){if(err.name==='NotAllowedError')throw err;stream=await md.getUserMedia({video:true,audio:false})}
+  EY[0].v.srcObject=stream;await EY[0].v.play();
+  if(!await askMic())st.textContent='Microphone not allowed (optional).';
+  try{if(window.DeviceOrientationEvent&&DeviceOrientationEvent.requestPermission)await DeviceOrientationEvent.requestPermission()}catch(e){}
+  try{await document.documentElement.requestFullscreen()}catch(e){}
+  size();calib();st.textContent='Loading hand tracking…';
+  hands=new Hands({locateFile:f=>`https://cdn.jsdelivr.net/npm/@mediapipe/hands@0.4.1675469240/${f}`});
+  hands.setOptions({maxNumHands:2,modelComplexity:0,minDetectionConfidence:.5,minTrackingConfidence:.5});
+  hands.onResults(onResults);await hands.initialize();
+  $('#intro').remove();
+  const saved=Object.keys(load()).filter(k=>APPS[k]);(saved.length?saved:['clock','yt']).forEach(openWin);
+  $$('.help').forEach(h=>h.style.display='block');loop();render();
+ }catch(e){st.textContent=(e&&(e.name==='NotAllowedError'||e.name==='SecurityError'))?'Camera permission was denied. Allow it in Android Settings > Apps > this app > Permissions, then tap Start AR again.':e&&e.name==='NotFoundError'?'No camera found on this device.':'Error: '+(e.message||e)}}
+</script></body></html>
